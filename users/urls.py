@@ -11,6 +11,7 @@ urlpatterns = [
     path('auth/verify-otp/', views.VerifyOTPView.as_view()),
     path('auth/forgot-password/', views.ForgotPasswordView.as_view()),
     path('auth/reset-password/', views.ResetPasswordView.as_view()),
+    path('auth/change-password/', views.ChangePasswordView.as_view()),
 
     # User endpoints (APIView)
     path('users/', views.UserListCreateView.as_view()),

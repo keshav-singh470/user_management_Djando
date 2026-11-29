@@ -9,8 +9,20 @@ from django.db import transaction
 from django.utils import timezone
 
 import re
+from django.core.exceptions import ValidationError as DjangoValidationError
 import difflib
 from .permissions import role_of
+
+def validate_password_complexity(value):
+    if not re.search(r'[A-Z]', value):
+        raise DjangoValidationError(
+            'Password must contain at least one uppercase letter.', code='password_no_upper')
+    if not re.search(r'\d', value):
+        raise DjangoValidationError(
+            'Password must contain at least one digit.', code='password_no_digit')
+    if not re.search(r'[^A-Za-z0-9]', value):
+        raise DjangoValidationError(
+            'Password must contain at least one special character (e.g. @, #, !).', code='password_no_special')
 
 PROFILE_NAME_PATTERN = re.compile(r'^(?=.*[A-Za-z])[A-Za-z0-9 _&.+/()-]+$')
 def clean_profile_name(value):
@@ -400,8 +412,21 @@ class ForgotPasswordSerializer(serializers.Serializer):
 class ResetPasswordSerializer(serializers.Serializer):
     email = serializers.EmailField()
     otp = serializers.CharField(max_length=6, min_length=6)
-    new_password = serializers.CharField(write_only=True, validators=[validate_password])
+    new_password = serializers.CharField(write_only=True, validators=[validate_password, validate_password_complexity])
 
+class ChangePasswordSerializer(serializers.Serializer):
+    """Logged-in user changes their own password: must know the current one."""
+    old_password = serializers.CharField(write_only=True)
+    new_password = serializers.CharField(write_only=True, validators=[validate_password, validate_password_complexity])
+
+    def validate(self, data):
+        user = self.context['request'].user
+        if not user.check_password(data['old_password']):
+            raise serializers.ValidationError({'old_password': 'Your current password is incorrect.'})
+        if user.check_password(data['new_password']):
+            raise serializers.ValidationError(
+                {'new_password': 'This is your previous password. Please choose a new password.'})
+        return data
 # ==========================================
 # PROFILE SERIALIZER
 # ==========================================

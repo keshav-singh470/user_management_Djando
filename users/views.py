@@ -400,9 +400,22 @@ class ResetPasswordView(APIView):
         if not user or not verify_otp(user, reset_password_serializer.validated_data['otp'], 'reset'):
              raise APIError('Invalid or expired OTP.',
                            hint='An OTP is valid for 5 minutes and works only once. Request a new one and try again.')
+        if user.check_password(reset_password_serializer.validated_data['new_password']):
+            raise APIError('This is your previous password. Please choose a new password.', status_code=400)
         user.set_password(reset_password_serializer.validated_data['new_password'])
         user.save()
         return Response({'message': 'Password reset successful'})
+
+class ChangePasswordView(APIView):
+    """POST /api/auth/change-password/ {"old_password": "...", "new_password": "..."} — logged-in user only."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = ChangePasswordSerializer(data=request.data, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        request.user.set_password(serializer.validated_data['new_password'])
+        request.user.save()
+        return Response({'message': 'Password changed successfully.'})
 
 # ==========================================
 # PROFILE VIEWS (APIView)
