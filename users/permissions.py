@@ -54,6 +54,17 @@ class ClientWritePermission(RoleWritePermission):      # OLD: for the Client tab
 
 
 class ProjectWritePermission(RoleWritePermission):
-    write_roles = ('Super Admin', 'Admin', 'Manager')              # a Manager only views projects
-    client_can_read = True 
+    write_roles = ('Super Admin', 'Admin', 'Manager')
+    client_can_read = True
+
+    def has_permission(self, request, view):
+        allowed = super().has_permission(request, view)
+        if not allowed:
+            return False
+        # Manager can edit (PATCH/PUT) but cannot create or delete a project
+        if role_of(request.user) == 'Manager' and request.method in ('POST', 'DELETE'):
+            self.message = (f"Your role (Manager) cannot {request.method} this resource. "
+                            f"Only a Super Admin or Admin can create or delete a project.")
+            return False
+        return True
         
