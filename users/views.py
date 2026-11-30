@@ -890,7 +890,7 @@ class ProjectTaskListCreateView(APIView):
 
         tasks = apply_active_filter(
             request,
-            visible_tasks(request.user).filter(project=project).select_related('project').prefetch_related('assigned_to__profiles').order_by('-id')
+            visible_tasks(request.user).filter(project=project).select_related('project').prefetch_related('assigned_to__profiles').order_by('-id'))
 
         tasks = apply_search(tasks, request.query_params.get('search'),
                              ['title', 'description', 'assigned_to__first_name', 'assigned_to__last_name'])
