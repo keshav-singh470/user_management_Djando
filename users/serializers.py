@@ -944,7 +944,7 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
                 ret.pop(field, None)
             if ret.get('assigned_to'):
                 ret['assigned_to'] = [{k: u[k] for k in ('id', 'first_name', 'last_name')} for u in ret['assigned_to']]
-        for field in ['modified_by']:
+        for field in ['deleted_at', 'deleted_by', 'modified_by']:
             if ret.get(field) is None:
                 ret.pop(field, None)
         if not instance.modified_by:
