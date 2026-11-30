@@ -167,7 +167,10 @@ class UserListCreateView(APIView):
                              ['first_name', 'last_name', 'email', 'username', 'phone'])
         profile = request.query_params.get('profile')
         if profile:
-            users = users.filter(profiles__name__iexact=profile)
+            if profile.strip().isdigit():
+                users = users.filter(profiles__id=int(profile))
+            else:
+                users = users.filter(profiles__name__iexact=profile)
         nationality = request.query_params.get('nationality')
         if nationality:
             users = users.filter(nationality__iexact=nationality)
@@ -466,9 +469,11 @@ class ProfileDetailView(APIView):
     def patch(self, request, pk):
         profile = self.get_object(pk)
         if not profile:
-            return Response({'error': 'Profile not found'}, status=status.HTTP_404_NOT_FOUND)
+            raise APIError('Profile not found.', status_code=404)
         if profile.is_default:
-            return Response({'error': 'Default profile cannot be updated'}, status=status.HTTP_403_FORBIDDEN)
+            raise APIError('Default profile cannot be updated.', status_code=403,
+                           hint='System profiles (Admin, Manager, Developer, etc.) are protected. '
+                                'Create a new profile instead with POST /api/profiles/.')
         serializer = ProfileSerializer(profile, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save(modified_by=request.user)
@@ -526,7 +531,8 @@ class ClientRestoreView(APIView):
         except Client.DoesNotExist:
             return Response({'error': 'Client not found'}, status=status.HTTP_404_NOT_FOUND)
         if client.is_active:
-            return Response({'error': 'Client is already active'}, status=status.HTTP_400_BAD_REQUEST)
+            raise APIError('Client is already active.', status_code=400,
+                           hint='No action needed — this client is already in the Active state.')
 
         client.is_active = True
         client.deleted_at = None
@@ -736,7 +742,7 @@ class ProjectListCreateView(APIView):
 
         task_user = query_int(request, 'task_assigned_to')
         if task_user:
-            projects = projects.filter(tasks__assigned_to_id=task_user, tasks__is_active=True).distinct()
+            projects = projects.filter(tasks__assigned_to__id=task_user, tasks__is_active=True).distinct()
         
         paginator = PageNumberPagination()
         paginator.page_size = 10
@@ -787,12 +793,15 @@ class ProjectDetailView(APIView):
 
         role = role_of(request.user)
         if role == 'Manager':
-            not_allowed = set(request.data.keys()) - {'status', 'description'}
+            allowed_fields = {'status', 'description'}
+            not_allowed = set(request.data.keys()) - allowed_fields
             if not_allowed:
                 raise APIError(
-                    'As a Manager you can only update a project\'s status and description.',
+                    "As a Manager, you are only permitted to update a project's status or description.",
                     status_code=403,
-                    hint=f"Remove these field(s) from your request: {', '.join(sorted(not_allowed))}."
+                    hint=(f"The following field(s) are not editable by your role and were rejected: "
+                        f"{', '.join(sorted(not_allowed))}. You may only send: "
+                        f"{', '.join(sorted(allowed_fields))}.")
                 )
 
         before = project_snapshot(project)
@@ -838,24 +847,22 @@ class ProjectDetailView(APIView):
 # PROJECT TASK VIEWS
 # ==========================================
 
-TASK_CREATE_ROLES = ('Super Admin', 'Admin', 'Team Leader')              # who may create tasks
+TASK_CREATE_ROLES = ('Super Admin', 'Admin', 'Manager', 'Team Leader')              # who may create tasks
 TASK_OVERRIDE_ROLES = ('Super Admin', 'Admin')                           # full control over every task
 COMMENT_ROLES = ('Super Admin', 'Admin', 'Manager', 'Team Leader', 'Developer')
 COMMENT_MODERATOR_ROLES = ('Super Admin', 'Admin', 'Manager', 'Team Leader')   # may delete anyone's comment
-
 
 def can_manage_tasks(user):
     """May create tasks."""
     return role_of(user) in TASK_CREATE_ROLES
 
-
 def can_modify_task(user, task):
-    """May edit, delete or activate this particular task. A Manager only views and comments."""
+    """May edit, delete or activate this particular task."""
     role = role_of(user)
     if role in TASK_OVERRIDE_ROLES:
         return True
-    if role == 'Team Leader':
-        return task.created_by_id == user.id     # a Team Leader manages only the tasks he created
+    if role in ('Team Leader', 'Manager'):          
+        return task.created_by_id == user.id        # a Team Leader manages only the tasks he created
     return False
 
 
@@ -883,7 +890,7 @@ class ProjectTaskListCreateView(APIView):
 
         tasks = apply_active_filter(
             request,
-            visible_tasks(request.user).filter(project=project).select_related('project', 'assigned_to').order_by('-id'))
+            visible_tasks(request.user).filter(project=project).select_related('project').prefetch_related('assigned_to__profiles').order_by('-id')
 
         tasks = apply_search(tasks, request.query_params.get('search'),
                              ['title', 'description', 'assigned_to__first_name', 'assigned_to__last_name'])
@@ -895,7 +902,7 @@ class ProjectTaskListCreateView(APIView):
             tasks = tasks.filter(priority__iexact=priority)
         assigned = query_int(request, 'assigned_to')
         if assigned:
-            tasks = tasks.filter(assigned_to_id=assigned)
+            tasks = tasks.filter(assigned_to__id=assigned)
 
         paginator = PageNumberPagination()
         paginator.page_size = 10
@@ -905,7 +912,7 @@ class ProjectTaskListCreateView(APIView):
 
     def post(self, request, project_id):
         if not can_manage_tasks(request.user):
-            return Response({'error': "Only a Super Admin, Admin or Team Leader can create a project task."},
+            return Response({'error': "Only a Super Admin, Admin, Manager or Team Leader can create a project task."},
                             status=status.HTTP_403_FORBIDDEN)
         project = self.get_project(project_id)
         if not project:
@@ -914,7 +921,8 @@ class ProjectTaskListCreateView(APIView):
         serializer = ProjectTaskSerializer(data=request.data, context={'request': request, 'project': project})
         serializer.is_valid(raise_exception=True)
         task = serializer.save(project=project, created_by=request.user)
-        who = f" for {_person(task.assigned_to)['name']}" if task.assigned_to else ''
+        assignees = list(task.assigned_to.all())
+        who = f" for {', '.join(_person(u)['name'] for u in assignees)}" if assignees else ''
         log_activity(request.user, 'created', f'Created task "{task.title}"{who}', project=project, task=task)
         return Response(
             ProjectTaskSerializer(task, context={'request': request, 'include_comments': True}).data,
@@ -932,14 +940,14 @@ class TaskListView(APIView):
 
     def get(self, request):
         tasks = apply_active_filter(
-            request, visible_tasks(request.user).select_related('project', 'assigned_to').order_by('-id'))
+            request, visible_tasks(request.user).select_related('project').prefetch_related('assigned_to__profiles').order_by('-id'))
 
         if role_of(request.user) in ('Super Admin', 'Admin', 'Manager', 'Team Leader'):
             assigned = request.query_params.get('assigned_to')
             if assigned == 'me':
                 assigned = str(request.user.id)
             if assigned and assigned.isdigit():
-                tasks = tasks.filter(assigned_to_id=assigned)
+                tasks = tasks.filter(assigned_to__id=assigned)
 
         tasks = apply_search(tasks, request.query_params.get('search'),
                              ['title', 'description', 'project__title'])
@@ -974,19 +982,19 @@ class ProjectTaskDetailView(APIView):
     def get(self, request, pk):
         task = self.get_object(pk)
         if not task:
-            return Response({'error': 'Task not found'}, status=status.HTTP_404_NOT_FOUND)
+            raise APIError('Task not found.', status_code=404)
         return Response(ProjectTaskSerializer(task, context={'request': request, 'include_comments': True}).data)
 
     def patch(self, request, pk):
         task = self.get_object(pk)
         if not task:
-            return Response({'error': 'Task not found'}, status=status.HTTP_404_NOT_FOUND)
+            raise APIError('Task not found.', status_code=404)
 
         is_assignee = task.assigned_to.filter(id=request.user.id).exists()
         is_manager = can_modify_task(request.user, task)
         if not (is_assignee or is_manager):
             raise APIError('You are not allowed to update this task.', status_code=403,
-                           hint='Only the assigned user, an Admin, or the Team Leader who created it can update it.')
+                           hint='Only the assigned user, a Super Admin, Admin, Manager, or the Team Leader who created it can update it.')
         if not is_manager and set(request.data.keys()) - {'status'}:
             raise APIError('You can only update the status of your task.', status_code=403,
                            hint='Send only {"status": "..."}.')
@@ -1007,11 +1015,10 @@ class ProjectTaskDetailView(APIView):
     def delete(self, request, pk):
         task = self.get_object(pk)
         if not task:
-            return Response({'error': 'Task not found'}, status=status.HTTP_404_NOT_FOUND)
+            raise APIError('Task not found.', status_code=404)
         if not can_modify_task(request.user, task):
-            return Response({'error': 'You are not allowed to delete this task.',
-                             'hint': 'Only an Admin or the Team Leader who created it can delete it.'},
-                            status=status.HTTP_403_FORBIDDEN)
+            raise APIError('You are not allowed to delete this task.', status_code=403,
+                           hint='Only a Super Admin, Admin, Manager or the Team Leader who created it can delete it.')
         task.is_active = False
         task.deleted_at = timezone.now()
         task.deleted_by = request.user
@@ -1027,7 +1034,7 @@ class ProjectTaskActivateView(APIView):
     permission_classes = [IsAuthenticated]
 
     def put(self, request, pk):
-        task = visible_tasks(request.user).filter(pk=pk).select_related('project', 'assigned_to').first()
+        task = visible_tasks(request.user).filter(pk=pk).select_related('project').prefetch_related('assigned_to__profiles').first()
         if not task:
             return Response({'error': 'Task not found'}, status=status.HTTP_404_NOT_FOUND)
         if not can_modify_task(request.user, task):
@@ -1236,7 +1243,7 @@ def _summary(tasks):
 
 def _team_tasks(queryset):
     """Adds related rows and active comments, so no query runs per task."""
-    return queryset.select_related('assigned_to__profiles', 'created_by', 'status').prefetch_related(
+    return queryset.select_related('created_by', 'status').prefetch_related(
         Prefetch('comments',
                  queryset=TaskComment.objects.filter(is_active=True).select_related('user').order_by('-created_at'),
                  to_attr='active_comments'))
@@ -1275,17 +1282,19 @@ def build_team(project, tasks, detailed=True):
                for u in project.team_leaders.all()}
     direct, counted, developer_ids = {}, [], set()
     for t in tasks:
-        dev = t.assigned_to
-        if dev is None or role_of(dev) != 'Developer':
+        devs = [u for u in t.assigned_to.all() if role_of(u) == 'Developer']
+        if not devs:
             continue
-        owner = leaders.get(t.created_by_id)          # the Team Leader who created the task
-        bucket = owner['developers'] if owner else direct
-        _add_task(bucket.setdefault(dev.id, _dev_entry(dev, detailed)), t)
+        owner = leaders.get(t.created_by_id)
         counted.append(t)
-        developer_ids.add(dev.id)
         if owner:
             owner['tasks'] += 1
             owner['completed'] += _is_done(t)
+        for dev in devs:
+            bucket = owner['developers'] if owner else direct
+            _add_task(bucket.setdefault(dev.id, _dev_entry(dev, detailed)), t)
+            developer_ids.add(dev.id)
+
     return {
         'team_leaders': [{**l, 'developers': list(l['developers'].values())} for l in leaders.values()],
         'direct_developers': list(direct.values()),      # tasks created by an Admin, not by a Team Leader
@@ -1317,8 +1326,9 @@ def build_work(target, viewer):
         if role == 'Team Leader':
             devs = {}
             for t in project_tasks:
-                if t.assigned_to and role_of(t.assigned_to) == 'Developer':
-                    _add_task(devs.setdefault(t.assigned_to_id, _dev_entry(t.assigned_to, True)), t)
+                for u in t.assigned_to.all():
+                    if role_of(u) == 'Developer':
+                        _add_task(devs.setdefault(u.id, _dev_entry(u, True)), t)
             item['developers'] = list(devs.values())
         else:
             item['tasks'] = [_task_row(t) for t in project_tasks]
@@ -1360,8 +1370,12 @@ class ProjectTeamLeaderView(APIView):
         project.modified_by = request.user
         project.save(update_fields=['modified_by', 'modified_at'])
         log_activity(request.user, 'assigned', 'Assigned Team Leader(s): ' + ', '.join(_person(u)['name'] for u in serializer.validated_data['team_leaders']), project=project)
-        return Response({'message': 'Team Leaders assigned.',
-                         'team_leaders': [_person(u) for u in project.team_leaders.all()]})
+        return Response({
+            'message': 'Team Leaders assigned.',
+            'project': _project_head(project),              # <-- naya: kaunsa project
+            'assigned_by': _person(request.user),            # <-- naya: kisne assign kiya
+            'team_leaders': [_person(u) for u in project.team_leaders.all()],
+        })
 
     def delete(self, request, pk, user_id):
         project = self.get_project(request, pk)
@@ -1477,7 +1491,7 @@ def task_snapshot(task):
     return {
         'title': task.title,
         'status': task.status.name if task.status else None,
-        'assigned to': _person(task.assigned_to)['name'] if task.assigned_to else None,
+        'assigned to': ', '.join(_person(u)['name'] for u in task.assigned_to.all()) or None,
         'priority': task.priority,
         'start date': str(task.start_date) if task.start_date else None,
         'deadline': str(task.deadline_date) if task.deadline_date else None,
