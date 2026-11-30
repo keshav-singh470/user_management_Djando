@@ -886,19 +886,18 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
     def get_attachments_count(self, obj):
         return obj.attachments.count()
 
-    def validate_assigned_to(self, user):
-        if user is None:
-            return user
-        if not user.is_active or user.status != 'Active':
-            raise serializers.ValidationError(
-                f"User {user.id} ({user.email}) is inactive (deleted). Restore the user with "
-                f"PUT /api/users/{user.id}/restore/ or choose another active user.")
-        role = user.profiles.name if user.profiles else None
-        if role != 'Developer':
-            raise serializers.ValidationError(
-                f"User {user.id} ({user.email}) has the profile '{role or 'none'}'. "
-                f"Only a 'Developer' can be assigned to a task.")
-        return user
+    def validate_assigned_to(self, users):
+        for user in users:
+            if not user.is_active or user.status != 'Active':
+                raise serializers.ValidationError(
+                    f"User {user.id} ({user.email}) is inactive (deleted). Restore the user with "
+                    f"PUT /api/users/{user.id}/restore/ or choose another active user.")
+            role = user.profiles.name if user.profiles else None
+            if role != 'Developer':
+                raise serializers.ValidationError(
+                    f"User {user.id} ({user.email}) has the profile '{role or 'none'}'. "
+                    f"Only a 'Developer' can be assigned to a task.")
+        return users
 
     def validate_title(self, value):
         value = value.strip()
@@ -944,7 +943,7 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
             for field in ('comments', 'comments_count','attachments_count', 'estimated_hours', 'created_by', 'modified_by'):
                 ret.pop(field, None)
             if ret.get('assigned_to'):
-                ret['assigned_to'] = {k: ret['assigned_to'][k] for k in ('id', 'first_name', 'last_name')}
+                ret['assigned_to'] = [{k: u[k] for k in ('id', 'first_name', 'last_name')} for u in ret['assigned_to']]
         for field in ['modified_by']:
             if ret.get(field) is None:
                 ret.pop(field, None)

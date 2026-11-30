@@ -893,7 +893,7 @@ class ProjectTaskListCreateView(APIView):
             visible_tasks(request.user).filter(project=project).select_related('project').prefetch_related('assigned_to__profiles').order_by('-id'))
 
         tasks = apply_search(tasks, request.query_params.get('search'),
-                             ['title', 'description', 'assigned_to__first_name', 'assigned_to__last_name'])
+                     ['title', 'description', 'assigned_to__first_name', 'assigned_to__last_name']).distinct()
         status_value = query_lookup(request, 'status', 'task_status')
         if status_value:
             tasks = tasks.filter(status__name__iexact=status_value)
@@ -1242,8 +1242,8 @@ def _summary(tasks):
 
 
 def _team_tasks(queryset):
-    """Adds related rows and active comments, so no query runs per task."""
     return queryset.select_related('created_by', 'status').prefetch_related(
+        'assigned_to__profiles',
         Prefetch('comments',
                  queryset=TaskComment.objects.filter(is_active=True).select_related('user').order_by('-created_at'),
                  to_attr='active_comments'))
@@ -1491,7 +1491,7 @@ def task_snapshot(task):
     return {
         'title': task.title,
         'status': task.status.name if task.status else None,
-        'assigned to': ', '.join(_person(u)['name'] for u in task.assigned_to.all()) or None,
+        'assigned to': ', '.join(sorted(_person(u)['name'] for u in task.assigned_to.all())) or None,
         'priority': task.priority,
         'start date': str(task.start_date) if task.start_date else None,
         'deadline': str(task.deadline_date) if task.deadline_date else None,
