@@ -68,27 +68,24 @@ class SuggestFieldsMixin:
 
 
 class DynamicProfileField(serializers.SlugRelatedField):
-    """Finds an existing profile by id (7) or by name ("Manager"). Unknown values are rejected."""
     def to_internal_value(self, data):
         if isinstance(data, bool) or not isinstance(data, (str, int, float)):
-            raise serializers.ValidationError('Profile must be a profile id (for example 7) or a name (for example "Manager").')
+            raise serializers.ValidationError('Profile must be a profile id or a profile name.')
 
         if isinstance(data, int) or (isinstance(data, str) and data.strip().isdigit()):
             profile = Profile.objects.filter(pk=int(data)).first()
             if not profile:
-                allowed = ', '.join(f'{p.id}={p.name}' for p in Profile.objects.order_by('id'))
                 raise serializers.ValidationError(
-                    f"Profile with id {data} does not exist. Available profiles: {allowed}.")
+                    f"Profile with id {data} is not available. You have to create this profile first, then you can use it.")
             return profile
 
+        if not str(data).strip():
+            raise serializers.ValidationError('Profile is required.')
         profile_name = clean_profile_name(data)
         profile = Profile.objects.filter(name__iexact=profile_name).first()
         if not profile:
-            allowed = ', '.join(Profile.objects.order_by('name').values_list('name', flat=True))
             raise serializers.ValidationError(
-                f"Profile '{profile_name}' does not exist. Available profiles: {allowed}. "
-                f"Create a new one first with POST /api/profiles/."
-            )
+                f"Profile '{profile_name}' is not available. You have to create this profile first, then you can use it.")
         return profile
 
 def suggest_value(value, options):
@@ -211,10 +208,13 @@ class UserSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
         # We will handle the required validation here instead of in the model.
         extra_kwargs = {
             'email': {
-                'required': True, 
-                'allow_null': False, 
-                'allow_blank': False,
-                'error_messages': {'required': 'Email is required.'}
+                'required': True, 'allow_null': False, 'allow_blank': False,
+                'error_messages': {
+                'required': 'Email is required.',
+                'blank': 'Email is required.',
+                'null': 'Email is required.',
+                'invalid': 'Email is wrong. Enter a valid email address.',
+                }
             },
             'username': {
                 'required': False, 
@@ -308,7 +308,9 @@ class UserCreateSerializer(UserSerializer):
         queryset=Profile.objects.all(),
         required=True,
         allow_null=False,
-        error_messages={'required': 'Profile is required.'}
+        error_messages={'required': 'Profile is required.',
+                'null': 'Profile is required.',
+                'blank': 'Profile is required.'}
     )
     password = serializers.CharField(
         write_only=True,
@@ -347,8 +349,17 @@ class UserCreateSerializer(UserSerializer):
 
 
 class LoginSerializer(serializers.Serializer):
-    email = serializers.EmailField()
-    password = serializers.CharField(write_only=True)
+    email = serializers.EmailField(error_messages={
+        'required': 'Email is missing.',
+        'blank': 'Email is missing.',
+        'null': 'Email is missing.',
+        'invalid': 'Email is wrong. Enter a valid email address.',
+    })
+    password = serializers.CharField(write_only=True, error_messages={
+        'required': 'Password is missing.',
+        'blank': 'Password is missing.',
+        'null': 'Password is missing.',
+    })
 
 
 # ==========================================
@@ -552,6 +563,7 @@ class ProjectSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
     attachments = serializers.SerializerMethodField()
     attachments_count = serializers.SerializerMethodField()
     tasks_count = serializers.SerializerMethodField()
+    progress_percent = serializers.SerializerMethodField()
 
     uploaded_files = serializers.ListField(
         child=serializers.FileField(),
@@ -630,6 +642,13 @@ class ProjectSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
 
     def get_tasks_count(self, obj):              # Task_count        
         return obj.tasks.filter(is_active=True).count()
+
+    def get_progress_percent(self, obj):                     # <-- naya
+        tasks = list(obj.tasks.filter(is_active=True))
+        if not tasks:
+            return 0
+        done = sum(1 for t in tasks if t.status and t.status.name == 'Completed')
+        return round(done * 100 / len(tasks))
         
     def validate_uploaded_files(self, files):
         for f in files:
@@ -716,7 +735,7 @@ class ProjectSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
 
 
     LIST_FIELDS = ('id', 'title', 'type', 'status', 'client', 'assigned_manager', 'team_leaders',
-                   'date_of_completion', 'tasks_count', 'attachments_count')
+                   'date_of_completion', 'tasks_count', 'attachments_count', 'progress_percent')
 
     def to_representation(self, instance):
         ret = super().to_representation(instance)

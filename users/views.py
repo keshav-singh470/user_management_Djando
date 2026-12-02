@@ -13,9 +13,10 @@ from django.db.models import Q, ProtectedError, Prefetch, Count
 from .models import User, Client, Project, Profile, ProjectTask, TaskComment, LookupValue, ActivityLog, TaskAttachment
 from .serializers import *
 from .utils import create_and_send_otp, send_welcome_email, verify_otp, send_project_created_emails
+from .permissions import NO_PERMISSION
 from .permissions import (UserWritePermission, ProfileWritePermission,
-                          ClientWritePermission, ProjectWritePermission, role_of, IsNotClient)
-from .access import visible_projects, visible_tasks, can_see_inactive
+                          ClientWritePermission, ProjectWritePermission, role_of, IsNotClient, NO_PERMISSION)
+from .access import visible_projects, visible_tasks, can_see_inactive, visible_users
 
 from rest_framework.exceptions import (NotFound, PermissionDenied, AuthenticationFailed, Throttled,ValidationError as DRFValidationError)
 from .exceptions import APIError
@@ -124,6 +125,10 @@ def query_lookup(request, param, category):
         raise APIError(msg, hint=f"Allowed values: {', '.join(names) or 'none'}.")
     return value
 
+def wants_deactivate(request):
+    """ If you want to Soft_delete from PATCH method? ({"is_active": false})"""
+    return str(request.data.get('is_active')).lower() == 'false'
+
 def query_bool(request, param):
     value = request.query_params.get(param)
     if value and value.lower() not in ('true', 'false'):
@@ -157,11 +162,11 @@ class UserListCreateView(APIView):
     def get(self, request):
         status_param = request.query_params.get('status')
         if status_param == 'inactive':
-            users = User.objects.filter(status='Inactive').order_by('-id')
+            users = visible_users(request.user).filter(status='Inactive').order_by('-id')
         elif status_param == 'all':
-            users = User.objects.all().order_by('-id')
+            users = visible_users(request.user).order_by('-id')
         else:
-            users = User.objects.filter(status='Active').order_by('-id')
+            users = visible_users(request.user).filter(status='Active').order_by('-id')
 
         users = apply_search(users, request.query_params.get('search'),
                              ['first_name', 'last_name', 'email', 'username', 'phone'])
@@ -201,7 +206,7 @@ class UserDetailView(APIView):
     permission_classes = [UserWritePermission]
 
     def get_object(self, pk):
-        return fetch_active(User, pk, 'User', f'PUT /api/users/{pk}/restore/')
+        return fetch_visible(User, visible_users(self.request.user), pk, 'User')
 
     def get(self, request, pk):
         user = self.get_object(pk)
@@ -210,6 +215,8 @@ class UserDetailView(APIView):
         return Response(UserSerializer(user).data)
 
     def patch(self, request, pk):
+        if wants_deactivate(request) or str(request.data.get('status', '')).lower() == 'inactive':
+            return self.delete(request, pk)
         user = self.get_object(pk)
         if not user:
             return Response({'error': 'User not found'}, status=status.HTTP_404_NOT_FOUND)
@@ -231,8 +238,7 @@ class UserDetailView(APIView):
         check_not_self(request, user, 'delete')
         if request.query_params.get('hard') == 'true':
             if role_of(request.user) not in HARD_DELETE_ROLES:
-                raise APIError('Only a Super Admin can permanently delete a user.', status_code=403,
-                               hint='Use DELETE without ?hard=true to deactivate the user instead.')
+                raise APIError('Only a Super Admin can permanently delete a user.', status_code=403,)
             user.delete()
             return Response({'message': 'User permanently deleted'}, status=status.HTTP_200_OK)
 
@@ -241,8 +247,7 @@ class UserDetailView(APIView):
         user.deleted_by = request.user
         user.is_active = False
         user.save()
-        return Response({'message': 'User has been deleted.',
-                         'hint': f'It can be restored with PUT /api/users/{pk}/restore/.'},
+        return Response({'message': 'User has been deleted.',},
                         status=status.HTTP_200_OK)
 
 
@@ -254,7 +259,7 @@ class UserActivateView(APIView):
 
     def post(self, request, pk):
         try:
-            user = User.objects.get(pk=pk)
+            user = visible_users(request.user).get(pk=pk)
         except User.DoesNotExist:
             return Response({'error': 'User not found'}, status=status.HTTP_404_NOT_FOUND)
         check_can_manage_user(request, user, 'activate')      
@@ -276,7 +281,7 @@ class UserDeactivateView(APIView):
 
     def post(self, request, pk):
         try:
-            user = User.objects.get(pk=pk)
+            user = visible_users(request.user).get(pk=pk)
         except User.DoesNotExist:
             return Response({'error': 'User not found'}, status=status.HTTP_404_NOT_FOUND)     
         check_can_manage_user(request, user, 'deactivate')
@@ -309,11 +314,17 @@ class LoginView(APIView):
         login_serializer = LoginSerializer(data=request.data)
         login_serializer.is_valid(raise_exception=True)
         email = login_serializer.validated_data['email'].lower().strip()
+        password = login_serializer.validated_data['password']
         check_login_lock(email)                                    # 429 while this email is locked
-        user = get_active_user(login_serializer.validated_data['email'])
-        if not user or not user.check_password(login_serializer.validated_data['password']):
-            record_login_failure(email)                            # count the wrong attempt
-            raise AuthenticationFailed('Invalid email or password.')
+
+        user = get_active_user(email)
+        if not user:
+            record_login_failure(email)
+            raise AuthenticationFailed('No active account found with this email.')
+        if not user.check_password(password):
+            record_login_failure(email)
+            raise AuthenticationFailed('Wrong password.')
+
         cache.delete(f'login_fail:{email}')                        # correct login: reset the counter
         refresh = RefreshToken.for_user(user)
         user.last_login = timezone.now()
@@ -552,7 +563,7 @@ class UserRestoreView(APIView):
 
     def put(self, request, pk):
         try:
-            user = User.objects.get(pk=pk)
+            user = visible_users(request.user).get(pk=pk)
         except User.DoesNotExist:
             return Response({'error': 'User not found'}, status=status.HTTP_404_NOT_FOUND)
         check_can_manage_user(request, user, 'restore')     # 'deactivate' in the deactivate view, 'restore' in restore
@@ -631,6 +642,8 @@ class ClientDetailView(APIView):
         return Response(ClientSerializer(client).data)
 
     def patch(self, request, pk):
+        if wants_deactivate(request) or str(request.data.get('status', '')).lower() == 'inactive':
+            return self.delete(request, pk)
         client = self.get_object(pk)
         if not client:
             return Response({'error': 'Client not found'}, status=status.HTTP_404_NOT_FOUND)
@@ -657,8 +670,7 @@ class ClientDetailView(APIView):
         client.deleted_by = request.user    # Which user deleted it ?
         client.deleted_at = timezone.now()  # At what time was it deleted ?
         client.save()
-        return Response({'message': 'Client has been deleted.',
-                         'hint': f'It can be restored with POST /api/clients/{pk}/restore/.'},
+        return Response({'message': 'Client has been deleted.',},
                         status=status.HTTP_200_OK)
 
 
@@ -804,6 +816,9 @@ class ProjectDetailView(APIView):
                         f"{', '.join(sorted(allowed_fields))}.")
                 )
 
+        if wants_deactivate(request):
+            return self.delete(request, pk)
+
         before = project_snapshot(project)
         serializer = ProjectSerializer(project, data=request.data, partial=True, context={'request': request})
         serializer.is_valid(raise_exception=True)
@@ -838,8 +853,7 @@ class ProjectDetailView(APIView):
         project.deleted_at = timezone.now()
         project.save()
         log_activity(request.user, 'deleted', f'Deleted project "{project.title}"', project=project)
-        return Response({'message': 'Project has been deleted.',
-                         'hint': f'It can be restored with POST /api/projects/{pk}/restore/.'},
+        return Response({'message': 'Project has been deleted.',},
                         status=status.HTTP_200_OK)
 
 
@@ -986,7 +1000,10 @@ class ProjectTaskDetailView(APIView):
         return Response(ProjectTaskSerializer(task, context={'request': request, 'include_comments': True}).data)
 
     def patch(self, request, pk):
+        if wants_deactivate(request):
+            return self.delete(request, pk)      # delete() it verify itself can_modify_task 
         task = self.get_object(pk)
+         
         if not task:
             raise APIError('Task not found.', status_code=404)
 
@@ -1017,16 +1034,14 @@ class ProjectTaskDetailView(APIView):
         if not task:
             raise APIError('Task not found.', status_code=404)
         if not can_modify_task(request.user, task):
-            raise APIError('You are not allowed to delete this task.', status_code=403,
-                           hint='Only a Super Admin, Admin, Manager or the Team Leader who created it can delete it.')
+            raise APIError('You are not allowed to delete this task.', status_code=403,)
         task.is_active = False
         task.deleted_at = timezone.now()
         task.deleted_by = request.user
         task.modified_by = request.user
         task.save()
         log_activity(request.user, 'deleted', f'Deleted task "{task.title}"', project=task.project, task=task)
-        return Response({'message': 'Task has been deleted.',
-                         'hint': f'It can be restored with PUT /api/tasks/{pk}/activate/.'},
+        return Response({'message': 'Task has been deleted.',},
                         status=status.HTTP_200_OK)
 
 class ProjectTaskActivateView(APIView):
@@ -1117,6 +1132,8 @@ class TaskCommentDetailView(APIView):
         return Response(TaskCommentSerializer(comment).data)
 
     def patch(self, request, pk):
+        if wants_deactivate(request) or str(request.data.get('status', '')).lower() == 'inactive':
+            return self.delete(request, pk)
         comment = self.get_object(pk)
         if not comment:
             return Response({'error': 'Comment not found'}, status=status.HTTP_404_NOT_FOUND)
@@ -1302,18 +1319,22 @@ def build_team(project, tasks, detailed=True):
     }
 
 
-def build_work(target, viewer):
+def build_work(target, viewer, project_id=None):
     """Work of a Team Leader or Developer, limited to what the viewer is allowed to see."""
     role = role_of(target)
     if role not in ('Team Leader', 'Developer'):
         raise APIError('The work view is available only for Team Leaders and Developers.')
     base = visible_tasks(viewer).filter(is_active=True)
+    if project_id:
+        base = base.filter(project_id=project_id)
     if role == 'Team Leader':
         projects = visible_projects(viewer).filter(is_active=True, team_leaders=target)
         base = base.filter(project__in=projects, created_by=target)
     else:
         base = base.filter(assigned_to=target)
         projects = visible_projects(viewer).filter(is_active=True, pk__in=base.values('project_id'))
+    if project_id:
+        projects = projects.filter(pk=project_id)
     tasks = list(_team_tasks(base))
     grouped = {}
     for t in tasks:
@@ -1419,21 +1440,20 @@ class ProjectTeamOverviewView(APIView):
 
 
 class MyWorkView(APIView):
-    """GET /api/me/work/ -> my own projects, developers (Team Leader) or tasks (Developer)."""
+    """GET /api/me/work/ -> my own projects, developers (Team Leader) or tasks (Developer). Optional ?project=<id>."""
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        return Response(build_work(request.user, request.user))
-
+        return Response(build_work(request.user, request.user, query_int(request, 'project')))
 
 class UserWorkView(APIView):
-    """GET /api/users/<id>/work/ -> work of a Team Leader or Developer, only inside the viewer's projects."""
+    """GET /api/users/<id>/work/ -> work of a Team Leader or Developer. Optional ?project=<id>."""
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
         check_team_access(request)
-        target = fetch_active(User, pk, 'User', f'PUT /api/users/{pk}/restore/')
-        return Response(build_work(target, request.user))
+        target = fetch_visible(User, visible_users(request.user), pk, 'User')
+        return Response(build_work(target, request.user, query_int(request, 'project')))
 
 # ==========================================
 # LOGIN LIMIT, LOGOUT, ACTIVITY LOG, TASK ATTACHMENTS

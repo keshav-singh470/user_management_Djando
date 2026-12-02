@@ -2,8 +2,17 @@ from django.db.models import Q
 
 from .models import Project, ProjectTask
 from .permissions import role_of
+from .models import User
 
 FULL_ACCESS_ROLES = ('Super Admin', 'Admin')
+
+def visible_users(user):
+    """Users this viewer may see."""
+    role = role_of(user)
+    if role == 'Super Admin':
+        return User.objects.all()
+    hidden = ('Super Admin',) if role == 'Admin' else ('Super Admin', 'Admin')
+    return User.objects.exclude(profiles__name__in=hidden)
 
 
 def visible_projects(user):
@@ -32,7 +41,7 @@ def visible_tasks(user):
     if role == 'Team Leader':
         # only his own team's work: tasks he created (or old tasks assigned to him)
         return ProjectTask.objects.filter(project__in=visible_projects(user)).filter(
-            Q(created_by=user) | Q(assigned_to=user))
+            Q(created_by=user) | Q(assigned_to=user)).distinct()
     if role == 'Developer':
         return ProjectTask.objects.filter(assigned_to=user)
     return ProjectTask.objects.none()
