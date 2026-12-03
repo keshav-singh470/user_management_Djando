@@ -24,6 +24,57 @@ def validate_password_complexity(value):
         raise DjangoValidationError(
             'Password must contain at least one special character (e.g. @, #, !).', code='password_no_special')
 
+# ==========================================
+# GENERIC TEXT VALIDATORS — sab jagah reuse hote hai jaha bhi free-text
+# field accept hota hai (User, Project, Task...). Isse har endpoint same
+# tarike se behave karta hai: kabhi crash nahi, hamesha ek clean message.
+# ==========================================
+NAME_ONLY_PATTERN = re.compile(r"^[A-Za-z][A-Za-z .'-]*$")
+GENERAL_TEXT_PATTERN = re.compile(r"^(?=.*[A-Za-z])[A-Za-z0-9 _&.,'/()-]+$")
+
+def validate_letters_only(value, label, required=False):
+    """Pure name/place fields: first_name, last_name, nationality, city, emergency contact..."""
+    value = (value or '').strip()
+    if not value:
+        if required:
+            raise serializers.ValidationError(f'{label} is required.')
+        return value
+    if not NAME_ONLY_PATTERN.fullmatch(value):
+        raise serializers.ValidationError(f'{label} must contain only letters.')
+    return value
+
+def validate_general_text(value, label, min_len=2, max_len=255, required=False):
+    """Mixed letters+numbers fields: title, company_name..."""
+    value = (value or '').strip()
+    if not value:
+        if required:
+            raise serializers.ValidationError(f'{label} is required.')
+        return value
+    if len(value) < min_len:
+        raise serializers.ValidationError(f'{label} must be at least {min_len} characters.')
+    if len(value) > max_len:
+        raise serializers.ValidationError(f'{label} cannot be more than {max_len} characters.')
+    if not GENERAL_TEXT_PATTERN.fullmatch(value):
+        raise serializers.ValidationError(f'{label} must contain at least one letter and only valid characters.')
+    return value
+
+def validate_digits_only(value, label, exact_len=None, min_len=None, max_len=None, required=False):
+    """Pure numeric fields: zip code, phone, emergency contact number..."""
+    value = (value or '').strip()
+    if not value:
+        if required:
+            raise serializers.ValidationError(f'{label} is required.')
+        return value
+    if not value.isdigit():
+        raise serializers.ValidationError(f'{label} must contain only digits.')
+    if exact_len and len(value) != exact_len:
+        raise serializers.ValidationError(f'{label} must be exactly {exact_len} digits.')
+    if min_len and len(value) < min_len:
+        raise serializers.ValidationError(f'{label} must be at least {min_len} digits.')
+    if max_len and len(value) > max_len:
+        raise serializers.ValidationError(f'{label} cannot be more than {max_len} digits.')
+    return value
+
 PROFILE_NAME_PATTERN = re.compile(r'^(?=.*[A-Za-z])[A-Za-z0-9 _&.+/()-]+$')
 def clean_profile_name(value):
     value = ' '.join(str(value).split())
@@ -190,6 +241,54 @@ class UserSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
 
     def get_restored_by(self, obj):
         return _user_summary(obj.restored_by)
+
+    def validate_first_name(self, value):
+        return validate_letters_only(value, 'First name')
+
+    def validate_last_name(self, value):
+        return validate_letters_only(value, 'Last name')
+
+    def validate_nationality(self, value):
+        return validate_letters_only(value, 'Nationality')
+
+    def validate_emergency_contact_name(self, value):
+        return validate_letters_only(value, 'Emergency contact name')
+
+    def validate_emergency_contact_relationship(self, value):
+        return validate_letters_only(value, 'Emergency contact relationship')
+
+    def validate_company_name(self, value):
+        return validate_general_text(value, 'Company name')
+
+    def validate_permanent_city(self, value):
+        return validate_letters_only(value, 'Permanent city')
+
+    def validate_permanent_state(self, value):
+        return validate_letters_only(value, 'Permanent state')
+
+    def validate_permanent_country(self, value):
+        return validate_letters_only(value, 'Permanent country')
+
+    def validate_current_city(self, value):
+        return validate_letters_only(value, 'Current city')
+
+    def validate_current_state(self, value):
+        return validate_letters_only(value, 'Current state')
+
+    def validate_current_country(self, value):
+        return validate_letters_only(value, 'Current country')
+
+    def validate_permanent_zip_code(self, value):
+        return validate_digits_only(value, 'Permanent zip code', exact_len=6)   # India PIN = 6 digits
+
+    def validate_current_zip_code(self, value):
+        return validate_digits_only(value, 'Current zip code', exact_len=6)
+
+    def validate_phone(self, value):
+        return validate_digits_only(value, 'Phone number', exact_len=10)        # India mobile = 10 digits
+
+    def validate_emergency_contact_number(self, value):
+        return validate_digits_only(value, 'Emergency contact number', exact_len=10)
  
     class Meta:
         model = User
@@ -321,6 +420,13 @@ class UserCreateSerializer(UserSerializer):
     class Meta(UserSerializer.Meta):
         fields = UserSerializer.Meta.fields + ['password']
 
+    def validate_password(self, value):
+        if not value:
+            return value   # blank chhoda to create() khud default password bana dega
+        validate_password(value)
+        validate_password_complexity(value)
+        return value
+
     def validate(self, attrs):                       #username (ya email se banne wala username) duplicate to nahi
         email = attrs.get('email', '')
         username = attrs.get('username') or email
@@ -333,6 +439,16 @@ class UserCreateSerializer(UserSerializer):
         if profile and profile.name.lower() == 'client' and not (attrs.get('company_name') or '').strip():
             raise serializers.ValidationError({'company_name': 'Company name is required for a Client.'})
         return attrs
+
+    def validate_username(self, value):
+        if not value:
+            return value
+        qs = User.objects.filter(username__iexact=value)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError("A user with this username already exists.")
+        return value
 
     def create(self, validated_data):
         email = validated_data.get('email', '')
@@ -438,6 +554,10 @@ class ChangePasswordSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 {'new_password': 'This is your previous password. Please choose a new password.'})
         return data
+
+class AdminSetPasswordSerializer(serializers.Serializer):
+    """Super Admin / Admin / HR force-sets another user's password — no old password needed."""
+    new_password = serializers.CharField(write_only=True, validators=[validate_password, validate_password_complexity])
 # ==========================================
 # PROFILE SERIALIZER
 # ==========================================
@@ -684,7 +804,7 @@ class ProjectSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
         return user
 
     def validate_title(self, value):
-        value = value.strip()
+        value = validate_general_text(value, 'Project title', min_len=3, required=True)
         qs = Project.objects.filter(title__iexact=value)
         if self.instance:
             qs = qs.exclude(pk=self.instance.pk)
@@ -694,8 +814,10 @@ class ProjectSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
 
 
     def _save_files(self, project, files):
+        request = self.context.get('request')
+        uploader = request.user if request else None
         for f in files:
-            ProjectAttachment.objects.create(project=project, file=f, file_name=f.name)
+            ProjectAttachment.objects.create(project=project, file=f, file_name=f.name, uploaded_by=uploader)
 
     @transaction.atomic
     def create(self, validated_data):
@@ -802,12 +924,16 @@ def validate_single_file(f):
     return f
 
 class ProjectAttachmentSerializer(serializers.ModelSerializer):
+    uploaded_by = serializers.SerializerMethodField()
      
 
     class Meta:
         model = ProjectAttachment
-        fields = ['id', 'file', 'file_name', 'uploaded_at']
+        fields = ['id', 'file', 'file_name', 'uploaded_by', 'uploaded_at']
         read_only_fields = fields
+
+    def get_uploaded_by(self, obj):
+        return _user_summary(obj.uploaded_by)
         
 class TaskAttachmentSerializer(serializers.ModelSerializer):
     uploaded_by = serializers.SerializerMethodField()
@@ -919,13 +1045,23 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
         return users
 
     def validate_title(self, value):
-        value = value.strip()
+        value = validate_general_text(value, 'Task title', min_len=3, required=True)
         project = self.context.get('project') or (self.instance.project if self.instance else None)
         qs = ProjectTask.objects.filter(project=project, title__iexact=value, is_active=True)
         if self.instance:
             qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():
             raise serializers.ValidationError("A task with this title already exists in this project.")
+        return value
+
+    def validate_estimated_hours(self, value):
+        if value is not None and value <= 0:
+            raise serializers.ValidationError("Estimated hours must be greater than 0.")
+        return value
+
+    def validate_date_of_completion(self, value):
+        if value and not self.instance and value < timezone.localdate():
+            raise serializers.ValidationError("Completion date cannot be in the past for a new project.")
         return value
 
     def validate(self, attrs):

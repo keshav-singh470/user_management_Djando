@@ -12,12 +12,14 @@ urlpatterns = [
     path('auth/forgot-password/', views.ForgotPasswordView.as_view()),
     path('auth/reset-password/', views.ResetPasswordView.as_view()),
     path('auth/change-password/', views.ChangePasswordView.as_view()),
+     
 
     # User endpoints (APIView)
     path('users/', views.UserListCreateView.as_view()),
     path('users/<int:pk>/', views.UserDetailView.as_view()),
     path('users/<int:pk>/activate/', views.UserActivateView.as_view()),
     path('users/<int:pk>/deactivate/', views.UserDeactivateView.as_view()),
+    path('users/<int:pk>/set-password/', views.UserSetPasswordView.as_view()),
 
     # Profile endpoints
     path('profiles/', views.ProfileListCreateView.as_view()),

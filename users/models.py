@@ -86,6 +86,7 @@ class LookupValue(models.Model):
 class User(AbstractUser, AuditModel):
     # email: "required" and "unique" are enforced in the serializer, not in the model
     profiles = models.ForeignKey(Profile, on_delete=models.SET_NULL, null=True, blank=True, related_name='users')
+    email = models.EmailField(unique=True, blank=True)
 
     STATUS_CHOICES = [('Active', 'Active'), ('Inactive', 'Inactive')]
     GENDER_CHOICES = [('Male', 'Male'), ('Female', 'Female'), ('Other', 'Other')]
@@ -179,6 +180,7 @@ class ProjectAttachment(models.Model):
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='attachments')
     file = models.FileField(upload_to='project_attachments/')
     file_name = models.CharField(max_length=255, blank=True)
+    uploaded_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     uploaded_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

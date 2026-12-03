@@ -33,6 +33,10 @@ class RoleWritePermission(BasePermission):
             return True
         return role in self.write_roles
 
+class PasswordResetPermission(RoleWritePermission):
+    # HR abhi exclude hai — Manager se confirm hone ke baad 'Human Resource' add kar dena.
+    write_roles = ('Super Admin', 'Admin')
+
 
 class UserWritePermission(RoleWritePermission):
     write_roles = ('Super Admin', 'Admin', 'Human Resource')

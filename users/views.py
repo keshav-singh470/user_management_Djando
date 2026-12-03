@@ -14,7 +14,7 @@ from .models import User, Client, Project, Profile, ProjectTask, TaskComment, Lo
 from .serializers import *
 from .utils import create_and_send_otp, send_welcome_email, verify_otp, send_project_created_emails
 from .permissions import NO_PERMISSION
-from .permissions import (UserWritePermission, ProfileWritePermission,
+from .permissions import (UserWritePermission, ProfileWritePermission, PasswordResetPermission,
                           ClientWritePermission, ProjectWritePermission, role_of, IsNotClient, NO_PERMISSION)
 from .access import visible_projects, visible_tasks, can_see_inactive, visible_users
 
@@ -215,17 +215,39 @@ class UserDetailView(APIView):
         return Response(UserSerializer(user).data)
 
     def patch(self, request, pk):
-        if wants_deactivate(request) or str(request.data.get('status', '')).lower() == 'inactive':
-            return self.delete(request, pk)
         user = self.get_object(pk)
         if not user:
             return Response({'error': 'User not found'}, status=status.HTTP_404_NOT_FOUND)
         check_can_manage_user(request, user)
-        serializer = UserSerializer(user, data=request.data, partial=True)
-        serializer.is_valid(raise_exception=True)
-        check_profile_assignable(request, serializer.validated_data.get('profiles'))
-        serializer.save(modified_by=request.user)
-        return Response(serializer.data)
+
+        data = request.data.copy()
+        raw_is_active = data.pop('is_active', None)
+
+        if raw_is_active is not None:
+            is_active = _parse_bool(raw_is_active)
+            check_not_self(request, user, 'deactivate' if not is_active else 'activate')
+            if is_active is False:
+                if not user.is_active:
+                    raise APIError(f'User {user.email} is already inactive.', status_code=400)
+                user.status = 'Inactive'
+                user.deleted_at = timezone.now()
+                user.deleted_by = request.user
+                user.is_active = False
+            else:
+                if user.is_active:
+                    raise APIError(f'User {user.email} is already active.', status_code=400)
+                user.status = 'Active'
+                user.is_active = True
+            user.save()
+
+        if data:
+            serializer = UserSerializer(user, data=data, partial=True)
+            serializer.is_valid(raise_exception=True)
+            check_profile_assignable(request, serializer.validated_data.get('profiles'))
+            serializer.save(modified_by=request.user)
+            return Response(serializer.data)
+
+        return Response(UserSerializer(user).data)
 
     def put(self, request, pk):
         return self.patch(request, pk)
@@ -297,6 +319,33 @@ class UserDeactivateView(APIView):
         user.save()
         return Response({'message': f'User {user.email} has been deactivated!'}, status=status.HTTP_200_OK)
 
+class UserSetPasswordView(APIView):
+    """
+    POST /api/users/<id>/set-password/ {"new_password": "..."}
+    Super Admin / Admin only (not include HR) — force-resets another
+    user's password without needing the old one. Use when a user is locked
+    out and cannot use the OTP forgot-password flow (e.g. no email access).
+    To change YOUR OWN password, use POST /api/auth/change-password/ instead
+    (that one checks your current password).
+    
+    """
+    permission_classes = [UserWritePermission]
+
+    def post(self, request, pk):
+        user = fetch_active(User, pk, 'User', f'PUT /api/users/{pk}/restore/')
+        if not user:
+            raise APIError('User not found.', status_code=404)
+        check_not_self(request, user, 'reset the password of')
+        check_can_manage_user(request, user, 'reset the password of')
+
+        serializer = AdminSetPasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user.set_password(serializer.validated_data['new_password'])
+        user.save()
+
+        log_activity(request.user, 'reset password',
+                     f'Reset the password for {user.email} ({role_of(user) or "no role"}).')
+        return Response({'message': f'Password for {user.email} has been reset.'})
 
  
 # ==========================================
@@ -799,13 +848,9 @@ class ProjectDetailView(APIView):
     @extend_schema(request=ProjectSerializer, responses=ProjectSerializer)
     def patch(self, request, pk):
         project = self.get_object(pk)
-        # A Manager can only touch status/description of a project — everything
-        # else (title, type, client, assigned_manager, team_leaders) stays
-        # Super Admin / Admin only, even though write_roles now includes Manager.
-
         role = role_of(request.user)
         if role == 'Manager':
-            allowed_fields = {'status', 'description'}
+            allowed_fields = {'status', 'description''uploaded_files'}
             not_allowed = set(request.data.keys()) - allowed_fields
             if not_allowed:
                 raise APIError(
@@ -816,24 +861,44 @@ class ProjectDetailView(APIView):
                         f"{', '.join(sorted(allowed_fields))}.")
                 )
 
-        if wants_deactivate(request):
-            return self.delete(request, pk)
+        data = request.data.copy()
+        raw_is_active = data.pop('is_active', None)
 
-        before = project_snapshot(project)
-        serializer = ProjectSerializer(project, data=request.data, partial=True, context={'request': request})
-        serializer.is_valid(raise_exception=True)
-        new_manager = serializer.validated_data.get('assigned_manager', project.assigned_manager)
-        if new_manager != project.assigned_manager and role_of(request.user) not in ('Super Admin', 'Admin'):
-            raise APIError('Only a Super Admin or Admin can change the manager of a project.', status_code=403,
-                           hint='Ask an Admin to reassign the manager.')
-        project = serializer.save(modified_by=request.user)
-        changes = describe_changes(before, project_snapshot(project))
-        if changes:
-            log_activity(request.user, 'updated', f'Updated project "{project.title}": ' + '; '.join(changes),
-                         project=project)
-        return Response(
-            ProjectSerializer(project, context={'request': request, 'include_attachments': True}).data
-        )
+        if raw_is_active is not None:
+            if role not in ('Super Admin', 'Admin'):
+                raise APIError('Only a Super Admin or Admin can delete or restore a project.', status_code=403,
+                            hint='Managers cannot change is_active.')
+            is_active = _parse_bool(raw_is_active)
+            if is_active is False:
+                if not project.is_active:
+                    raise APIError('Project is already inactive.', status_code=400)
+                project.is_active = False
+                project.deleted_by = request.user
+                project.deleted_at = timezone.now()
+                log_activity(request.user, 'deleted', f'Deleted project "{project.title}"', project=project)
+            else:
+                if project.is_active:
+                    raise APIError('Project is already active.', status_code=400)
+                project.is_active = True
+                project.restored_by = request.user
+                project.restored_at = timezone.now()
+                log_activity(request.user, 'restored', f'Restored project "{project.title}"', project=project)
+            project.save()
+
+        if data:
+            before = project_snapshot(project)
+            serializer = ProjectSerializer(project, data=data, partial=True, context={'request': request})
+            serializer.is_valid(raise_exception=True)
+            new_manager = serializer.validated_data.get('assigned_manager', project.assigned_manager)
+            if new_manager != project.assigned_manager and role not in ('Super Admin', 'Admin'):
+                raise APIError('Only a Super Admin or Admin can change the manager of a project.', status_code=403,)
+            project = serializer.save(modified_by=request.user)
+            changes = describe_changes(before, project_snapshot(project))
+            if changes:
+                log_activity(request.user, 'updated', f'Updated project "{project.title}": ' + '; '.join(changes),
+                            project=project)
+
+        return Response(ProjectSerializer(project, context={'request': request, 'include_attachments': True}).data)
 
     def put(self, request, pk):
         return self.patch(request, pk)
@@ -878,6 +943,13 @@ def can_modify_task(user, task):
     if role in ('Team Leader', 'Manager'):          
         return task.created_by_id == user.id        # a Team Leader manages only the tasks he created
     return False
+
+def _parse_bool(value, field='is_active'):
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.lower() in ('true', 'false'):
+        return value.lower() == 'true'
+    raise APIError(f'{field} must be true or false.', status_code=400)
 
 
 def can_comment(user):
@@ -1000,10 +1072,7 @@ class ProjectTaskDetailView(APIView):
         return Response(ProjectTaskSerializer(task, context={'request': request, 'include_comments': True}).data)
 
     def patch(self, request, pk):
-        if wants_deactivate(request):
-            return self.delete(request, pk)      # delete() it verify itself can_modify_task 
         task = self.get_object(pk)
-         
         if not task:
             raise APIError('Task not found.', status_code=404)
 
@@ -1011,19 +1080,46 @@ class ProjectTaskDetailView(APIView):
         is_manager = can_modify_task(request.user, task)
         if not (is_assignee or is_manager):
             raise APIError('You are not allowed to update this task.', status_code=403,
-                           hint='Only the assigned user, a Super Admin, Admin, Manager, or the Team Leader who created it can update it.')
-        if not is_manager and set(request.data.keys()) - {'status'}:
-            raise APIError('You can only update the status of your task.', status_code=403,
-                           hint='Send only {"status": "..."}.')
+                        hint='Only the assigned user, a Super Admin, Admin, Manager, or the Team Leader who created it can update it.')
 
-        before = task_snapshot(task)
-        serializer = ProjectTaskSerializer(task, data=request.data, partial=True, context={'request': request})
-        serializer.is_valid(raise_exception=True)
-        task = serializer.save(modified_by=request.user)
-        changes = describe_changes(before, task_snapshot(task))
-        if changes:
-            log_activity(request.user, 'updated', f'Updated task "{task.title}": ' + '; '.join(changes),
-                         project=task.project, task=task)
+        data = request.data.copy()
+        raw_is_active = data.pop('is_active', None)
+
+        if not is_manager and set(data.keys()) - {'status'}:
+            raise APIError('You can only update the status of your task.', status_code=403,
+                        hint='Send only {"status": "..."}.')
+
+        if raw_is_active is not None:
+            if not is_manager:
+                raise APIError('Only a Super Admin, Admin, Manager or the Team Leader who created it can delete/restore this task.',
+                            status_code=403)
+            is_active = _parse_bool(raw_is_active)
+            if is_active is False:
+                if not task.is_active:
+                    raise APIError('Task is already inactive.', status_code=400)
+                task.is_active = False
+                task.deleted_at = timezone.now()
+                task.deleted_by = request.user
+                task.modified_by = request.user
+                log_activity(request.user, 'deleted', f'Deleted task "{task.title}"', project=task.project, task=task)
+            else:
+                if task.is_active:
+                    raise APIError('Task is already active.', status_code=400)
+                task.is_active = True
+                task.modified_by = request.user
+                log_activity(request.user, 'restored', f'Restored task "{task.title}"', project=task.project, task=task)
+            task.save()
+
+        if data:
+            before = task_snapshot(task)
+            serializer = ProjectTaskSerializer(task, data=data, partial=True, context={'request': request})
+            serializer.is_valid(raise_exception=True)
+            task = serializer.save(modified_by=request.user)
+            changes = describe_changes(before, task_snapshot(task))
+            if changes:
+                log_activity(request.user, 'updated', f'Updated task "{task.title}": ' + '; '.join(changes),
+                            project=task.project, task=task)
+
         return Response(ProjectTaskSerializer(task, context={'request': request, 'include_comments': True}).data)
 
     def put(self, request, pk):
@@ -1035,6 +1131,13 @@ class ProjectTaskDetailView(APIView):
             raise APIError('Task not found.', status_code=404)
         if not can_modify_task(request.user, task):
             raise APIError('You are not allowed to delete this task.', status_code=403,)
+
+        if request.query_params.get('hard') == 'true':
+            if role_of(request.user) not in HARD_DELETE_ROLES:
+                raise APIError('Only a Super Admin can permanently delete a task.', status_code=403,)
+            task.delete()
+            return Response({'message': 'Task permanently deleted'}, status=status.HTTP_200_OK)
+
         task.is_active = False
         task.deleted_at = timezone.now()
         task.deleted_by = request.user
