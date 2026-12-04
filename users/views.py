@@ -221,6 +221,10 @@ class UserDetailView(APIView):
         check_can_manage_user(request, user)
 
         data = request.data.copy()
+        data = request.data.copy()
+        if 'password' in data:
+            raise APIError(
+                'Password cannot be updated from this endpoint. ',status_code=400, )
         raw_is_active = data.pop('is_active', None)
 
         if raw_is_active is not None:
@@ -329,7 +333,7 @@ class UserSetPasswordView(APIView):
     (that one checks your current password).
     
     """
-    permission_classes = [UserWritePermission]
+    permission_classes = [PasswordResetPermission]
 
     def post(self, request, pk):
         user = fetch_active(User, pk, 'User', f'PUT /api/users/{pk}/restore/')
@@ -850,7 +854,7 @@ class ProjectDetailView(APIView):
         project = self.get_object(pk)
         role = role_of(request.user)
         if role == 'Manager':
-            allowed_fields = {'status', 'description''uploaded_files'}
+            allowed_fields = {'status', 'description', 'uploaded_files'}
             not_allowed = set(request.data.keys()) - allowed_fields
             if not_allowed:
                 raise APIError(

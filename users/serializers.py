@@ -763,7 +763,7 @@ class ProjectSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
     def get_tasks_count(self, obj):              # Task_count        
         return obj.tasks.filter(is_active=True).count()
 
-    def get_progress_percent(self, obj):                     # <-- naya
+    def get_progress_percent(self, obj):                     
         tasks = list(obj.tasks.filter(is_active=True))
         if not tasks:
             return 0
@@ -810,6 +810,11 @@ class ProjectSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
             qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():
             raise serializers.ValidationError("A project with this title already exists.")
+        return value
+
+    def validate_date_of_completion(self, value):
+        if value and not self.instance and value < timezone.localdate():
+            raise serializers.ValidationError("Completion date cannot be in the past for a new project.")
         return value
 
 
@@ -1057,11 +1062,6 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
     def validate_estimated_hours(self, value):
         if value is not None and value <= 0:
             raise serializers.ValidationError("Estimated hours must be greater than 0.")
-        return value
-
-    def validate_date_of_completion(self, value):
-        if value and not self.instance and value < timezone.localdate():
-            raise serializers.ValidationError("Completion date cannot be in the past for a new project.")
         return value
 
     def validate(self, attrs):
