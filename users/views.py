@@ -205,8 +205,14 @@ class UserDetailView(APIView):
     """
     permission_classes = [UserWritePermission]
 
-    def get_object(self, pk):
-        return fetch_visible(User, visible_users(self.request.user), pk, 'User')
+    def get_object(self, pk, allow_inactive=False):
+        if not visible_users(self.request.user).filter(pk=pk).exists():
+            raise APIError(
+                f'User with id {pk} is not available. It was never created, or you do not have access to it.',
+                status_code=404)
+        if allow_inactive:
+            return User.objects.filter(pk=pk).first()
+        return fetch_active(User, pk, 'User')
 
     def get(self, request, pk):
         user = self.get_object(pk)
@@ -215,7 +221,7 @@ class UserDetailView(APIView):
         return Response(UserSerializer(user).data)
 
     def patch(self, request, pk):
-        user = self.get_object(pk)
+        user = self.get_object(pk, allow_inactive=True)
         if not user:
             return Response({'error': 'User not found'}, status=status.HTTP_404_NOT_FOUND)
         check_can_manage_user(request, user)
@@ -243,6 +249,13 @@ class UserDetailView(APIView):
                 user.status = 'Active'
                 user.is_active = True
             user.save()
+
+            if not data:
+                action = 'deactivated' if is_active is False else 'activated'
+                return Response({
+                    'message': f'User {user.email} has been {action}.',
+                    'user': UserSerializer(user).data
+                })
 
         if data:
             serializer = UserSerializer(user, data=data, partial=True)
@@ -837,9 +850,14 @@ class ProjectDetailView(APIView):
     """
     permission_classes = [ProjectWritePermission]
 
-    def get_object(self, pk):
-        return fetch_visible(Project, visible_projects(self.request.user), pk, 'Project',
-                             f'POST /api/projects/{pk}/restore/')
+    def get_object(self, pk, allow_inactive=False):
+        if not visible_projects(self.request.user).filter(pk=pk).exists():
+            raise APIError(
+                f'Project with id {pk} is not available. It was never created, or you do not have access to it.',
+                status_code=404)
+        if allow_inactive:
+            return Project.objects.filter(pk=pk).first()
+        return fetch_active(Project, pk, 'Project', f'POST /api/projects/{pk}/restore/')
 
     def get(self, request, pk):
         project = self.get_object(pk)
@@ -851,7 +869,7 @@ class ProjectDetailView(APIView):
 
     @extend_schema(request=ProjectSerializer, responses=ProjectSerializer)
     def patch(self, request, pk):
-        project = self.get_object(pk)
+        project = self.get_object(pk, allow_inactive=True)
         role = role_of(request.user)
         if role == 'Manager':
             allowed_fields = {'status', 'description', 'uploaded_files'}
@@ -1066,8 +1084,14 @@ class ProjectTaskDetailView(APIView):
     """
     permission_classes = [IsAuthenticated]
 
-    def get_object(self, pk):
-        return fetch_visible(ProjectTask, visible_tasks(self.request.user), pk, 'Task',f'PUT /api/tasks/{pk}/activate/')
+    def get_object(self, pk, allow_inactive=False):
+        if not visible_tasks(self.request.user).filter(pk=pk).exists():
+            raise APIError(
+                f'Task with id {pk} is not available. It was never created, or you do not have access to it.',
+                status_code=404)
+        if allow_inactive:
+            return ProjectTask.objects.filter(pk=pk).first()
+        return fetch_active(ProjectTask, pk, 'Task', f'PUT /api/tasks/{pk}/activate/')
 
     def get(self, request, pk):
         task = self.get_object(pk)
@@ -1076,7 +1100,7 @@ class ProjectTaskDetailView(APIView):
         return Response(ProjectTaskSerializer(task, context={'request': request, 'include_comments': True}).data)
 
     def patch(self, request, pk):
-        task = self.get_object(pk)
+        task = self.get_object(pk, allow_inactive=True)
         if not task:
             raise APIError('Task not found.', status_code=404)
 
