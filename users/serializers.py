@@ -1,6 +1,6 @@
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
-from .models import User, Client, Profile, Project, ProjectAttachment, ProjectTask, TaskComment, LookupValue, TaskAttachment
+from .models import User, Client, Profile, Project, ProjectAttachment, ProjectTask, TaskComment, LookupValue, TaskAttachment, TaskDeveloperAssignment, SubTask
 from django.core.cache import cache
 from django.db.models import Q
 
@@ -749,7 +749,8 @@ class ProjectSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
         return self._format_user(obj.deleted_by)
 
     def get_team_leaders(self, obj):
-        return [_user_summary(u) for u in obj.team_leaders.all()]
+        return [_user_summary(a.team_leader) for a in
+                obj.team_leader_assignments.filter(is_active=True).select_related('team_leader')]
 
     def get_attachments(self, obj):                   # Project_Attachment 
         request = self.context.get('request')
@@ -778,6 +779,9 @@ class ProjectSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
     def validate_assigned_manager(self, user):
         if user is None:
             return user
+        if self.instance and self.instance.assigned_manager_id == user.id:
+            raise serializers.ValidationError(
+                f"This project is already assigned to {user.email}.")
         if not user.is_active or user.status != 'Active':
             raise serializers.ValidationError(
                 f"User {user.id} ({user.email}) is inactive (deleted). Restore the user with "
@@ -913,6 +917,24 @@ class TeamLeaderAssignSerializer(serializers.Serializer):
                     f"Only a 'Team Leader' can be assigned to a project.")
         return list(dict.fromkeys(users))      # remove duplicates, keep the order
 
+class DeveloperAssignSerializer(serializers.Serializer):
+    developers = serializers.ListField(
+        child=ManagerRelatedField(queryset=User.objects.all()),
+        allow_empty=False,
+        error_messages={'required': 'developers is required, for example {"developers": [9]}.',
+                        'empty': 'Send at least one Developer id or email.'})
+
+    def validate_developers(self, users):
+        for user in users:
+            if not user.is_active or user.status != 'Active':
+                raise serializers.ValidationError(f"User {user.id} ({user.email}) is inactive.")
+            role = user.profiles.name if user.profiles else None
+            if role != 'Developer':
+                raise serializers.ValidationError(
+                    f"User {user.id} ({user.email}) has the profile '{role or 'none'}'. "
+                    f"Only a 'Developer' can be assigned to a task.")
+        return list(dict.fromkeys(users))       # remove duplicates, keep the order
+
 # ==========================================
 # PROJECT ATTACHMENT SERIALIZER
 # ==========================================
@@ -1004,7 +1026,7 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
     attachments_count = serializers.SerializerMethodField()
 
     # id ya email se user assign hoga (ManagerRelatedField ki tarah)
-    assigned_to = ManagerRelatedField(queryset=User.objects.all(), many=True, required=False)
+    assigned_to = ManagerRelatedField(queryset=User.objects.all(), many=True, required=False, write_only=True)
     status = LookupField(category='task_status', required=False)
 
     class Meta:
@@ -1077,10 +1099,18 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
         return attrs
 
     def create(self, validated_data):
-        validated_data['status'] = default_lookup('task_status')   # create par hamesha Pending
-        return super().create(validated_data)
+        assignees = validated_data.pop('assigned_to', [])     # <-- naya: pehle nikal lo
+        validated_data['status'] = default_lookup('task_status')
+        task = super().create(validated_data)
+
+        request = self.context.get('request')
+        by_user = request.user if request else None
+        for dev in assignees:
+            TaskDeveloperAssignment.objects.create(task=task, developer=dev, created_by=by_user)
+        return task
 
     def update(self, instance, validated_data):
+        validated_data.pop('assigned_to', None)   # <-- Developer assignment ab alag dedicated endpoint se hogi, yaha ignore karo
         old_name = instance.status.name if instance.status else None
         new_obj = validated_data.get('status', instance.status)
         new_name = new_obj.name if new_obj else None
@@ -1093,7 +1123,8 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
     def to_representation(self, instance):
         ret = super().to_representation(instance)
         ret['project'] = {"id": instance.project.id, "title": instance.project.title}
-        ret['assigned_to'] = [_user_summary(u) for u in instance.assigned_to.all()]
+        ret['assigned_to'] = [_user_summary(a.developer) for a in
+                              instance.developer_assignments.filter(is_active=True).select_related('developer')]
         if _is_client(self):
             for field in ('comments', 'comments_count','attachments_count', 'estimated_hours', 'created_by', 'modified_by'):
                 ret.pop(field, None)
@@ -1108,4 +1139,80 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
             ret.pop('comments', None)
         return ret
 
-     
+class SubTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
+    created_by = serializers.SerializerMethodField()
+    modified_by = serializers.SerializerMethodField()
+    assigned_developer = ManagerRelatedField(queryset=User.objects.all(), required=False, allow_null=True)
+    status = LookupField(category='task_status', required=False)
+
+    class Meta:
+        model = SubTask
+        fields = '__all__'
+        read_only_fields = ['id', 'task', 'is_active', 'completion_date', 'created_at', 'modified_at',
+                            'created_by', 'modified_by', 'deleted_at', 'deleted_by']
+        extra_kwargs = {
+            'title': {'required': True, 'allow_blank': False, 'allow_null': False,
+                      'error_messages': {'required': 'SubTask title is required.'}},
+        }
+
+    def get_created_by(self, obj):
+        return _user_summary(obj.created_by)
+
+    def get_modified_by(self, obj):
+        return _user_summary(obj.modified_by)
+
+    def validate_assigned_developer(self, user):
+        if user is None:
+            return user
+        if not user.is_active or user.status != 'Active':
+            raise serializers.ValidationError(
+                f"User {user.id} ({user.email}) is inactive (deleted). Choose another active Developer.")
+        role = user.profiles.name if user.profiles else None
+        if role != 'Developer':
+            raise serializers.ValidationError(
+                f"User {user.id} ({user.email}) has the profile '{role or 'none'}'. "
+                f"Only a 'Developer' can be assigned to a SubTask.")
+        return user
+
+    def validate_title(self, value):
+        value = validate_general_text(value, 'SubTask title', min_len=3, required=True)
+        task = self.context.get('task') or (self.instance.task if self.instance else None)
+        qs = SubTask.objects.filter(task=task, title__iexact=value, is_active=True)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError("A SubTask with this title already exists in this task.")
+        return value
+
+    def validate(self, attrs):
+        task = self.context.get('task') or (self.instance.task if self.instance else None)
+        deadline = attrs.get('deadline_date', self.instance.deadline_date if self.instance else None)
+        if task and task.deadline_date and deadline and deadline > task.deadline_date:
+            raise serializers.ValidationError({
+                'deadline_date': f"Deadline cannot be after the parent task's deadline ({task.deadline_date})."})
+        return attrs
+
+    def create(self, validated_data):
+        validated_data['status'] = default_lookup('task_status')
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        old_name = instance.status.name if instance.status else None
+        new_name = (validated_data.get('status', instance.status) or instance.status)
+        new_name = new_name.name if new_name else None
+        if new_name == 'Completed' and old_name != 'Completed':
+            validated_data['completion_date'] = timezone.localdate()
+        elif new_name != 'Completed' and old_name == 'Completed':
+            validated_data['completion_date'] = None
+        return super().update(instance, validated_data)
+
+    def to_representation(self, instance):
+        ret = super().to_representation(instance)
+        ret['task'] = {"id": instance.task.id, "title": instance.task.title}
+        ret['assigned_developer'] = _user_summary(instance.assigned_developer)
+        for field in ['deleted_at', 'deleted_by', 'modified_by']:
+            if ret.get(field) is None:
+                ret.pop(field, None)
+        if not instance.modified_by:
+            ret.pop('modified_at', None)
+        return ret 

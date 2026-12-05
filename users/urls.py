@@ -65,4 +65,9 @@ urlpatterns = [
     path('tasks/<int:task_id>/attachments/', views.TaskAttachmentListCreateView.as_view()),
     path('attachments/<int:pk>/', views.TaskAttachmentDetailView.as_view()),
     path('dashboard/', views.DashboardView.as_view()),
+    path('tasks/<int:pk>/developers/', views.TaskDeveloperAssignView.as_view(), name='task-developers'),
+    path('tasks/<int:pk>/developers/<int:user_id>/', views.TaskDeveloperAssignView.as_view(), name='task-developer-remove'),
+    path('tasks/<int:task_id>/subtasks/', views.SubTaskListCreateView.as_view()),
+    path('subtasks/<int:pk>/', views.SubTaskDetailView.as_view()),
+    path('subtasks/', views.SubTaskListView.as_view()),
 ]

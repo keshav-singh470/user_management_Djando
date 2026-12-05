@@ -159,10 +159,6 @@ class Project(AuditModel):
     client = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
                                related_name='client_projects', limit_choices_to={'profiles__name': 'Client'})
     assigned_manager = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='managed_projects')
-    # Team Leaders assigned by the Manager (a project may have many, a Team Leader may be on many projects)
-    team_leaders = models.ManyToManyField(User, blank=True, related_name='led_projects',
-                                          limit_choices_to={'profiles__name': 'Team Leader'})
-
     # Restore tracking (defined here because Project supports restore)
     restored_at = models.DateTimeField(null=True, blank=True)
     restored_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='restored_projects')
@@ -189,14 +185,66 @@ class ProjectAttachment(models.Model):
     def __str__(self):
         return f"{self.file_name} ({self.project.title})"
 
+class ProjectTeamLeaderAssignment(AuditModel):
+    """Project aur Team Leader ke beech ka mapping. Har assignment apna
+    alag row hai — agar TL hataya jata hai (soft-delete) aur baad me
+    dobara assign hota hai, naya row banta hai, purana row history ke
+    liye waise hi pada rehta hai."""
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='team_leader_assignments')
+    team_leader = models.ForeignKey(User, on_delete=models.CASCADE,
+                                     limit_choices_to={'profiles__name': 'Team Leader'},
+                                     related_name='project_assignments')
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['project', 'team_leader'],
+                                     condition=models.Q(is_active=True),
+                                     name='unique_active_project_team_leader')
+        ]
+
+
+class TaskDeveloperAssignment(AuditModel):
+    """Task aur Developer ke beech ka mapping. Same wajah se restore nahi chahiye."""
+    task = models.ForeignKey('ProjectTask', on_delete=models.CASCADE, related_name='developer_assignments')
+    developer = models.ForeignKey(User, on_delete=models.CASCADE,
+                                   limit_choices_to={'profiles__name': 'Developer'},
+                                   related_name='task_assignments')
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['task', 'developer'],
+                                     condition=models.Q(is_active=True),
+                                     name='unique_active_task_developer')
+        ]
+
+class SubTask(AuditModel):
+    """
+    Task ka chhota, atomic hissa — jaise Task 'Login Page' ho to SubTasks:
+    'UI design', 'API hookup', 'Testing'. Task ke ulat, SubTask sirf EK
+    Developer ko milta hai — chhota kaam = ek hi banda jawabdeh (Jira jaisa).
+    """
+    task = models.ForeignKey('ProjectTask', on_delete=models.CASCADE, related_name='subtasks')
+    title = models.CharField(max_length=200, null=True, blank=True)
+    description = models.TextField(null=True, blank=True)
+    status = models.ForeignKey(LookupValue, on_delete=models.PROTECT, null=True, blank=True,
+                               related_name='subtasks_by_status', limit_choices_to={'category': 'task_status'})
+    assigned_developer = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
+                                           limit_choices_to={'profiles__name': 'Developer'},
+                                           related_name='assigned_subtasks')
+    deadline_date = models.DateField(null=True, blank=True)
+    completion_date = models.DateField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-id']
+
+    def __str__(self):
+        return f"{self.title} ({self.task.title})"
 
 class ProjectTask(AuditModel):
     # No restore fields for now (not required yet). Add them here if restore is needed later.
     PRIORITY_CHOICES = [('Low', 'Low'), ('Medium', 'Medium'), ('High', 'High')]
 
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='tasks')
-    assigned_to = models.ManyToManyField(User, blank=True, related_name='assigned_tasks', limit_choices_to={'profiles__name': 'Developer'})
-
     title = models.CharField(max_length=200, null=True, blank=True)
     description = models.TextField(null=True, blank=True)
     status = models.ForeignKey(LookupValue, on_delete=models.PROTECT, null=True, blank=True,

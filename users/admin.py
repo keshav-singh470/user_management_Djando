@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
-from .models import User, Client, Project, Profile, ProjectAttachment, ProjectTask, TaskComment, LookupValue
+from .models import User, Client, Project, Profile, ProjectAttachment, ProjectTask, TaskComment, LookupValue, ProjectTeamLeaderAssignment, TaskDeveloperAssignment, SubTask
 
 class CustomUserAdmin(UserAdmin):
     list_display = ('id', 'username', 'email', 'profiles', 'status', 'is_staff')
@@ -51,17 +51,15 @@ class ProfileAdmin(admin.ModelAdmin):
 class ProjectTaskAdmin(admin.ModelAdmin):
     list_display = ('id', 'title', 'project', 'get_assigned_to', 'status', 'priority', 'deadline_date', 'is_active')
     list_filter = ('is_active', 'status', 'priority')
-    search_fields = ('title', 'project__title', 'assigned_to__email')
+    search_fields = ('title', 'project__title', 'developer_assignments__developer__email')
     readonly_fields = ('created_at', 'modified_at')
-    filter_horizontal = ('assigned_to',)
 
     def get_queryset(self, request):
-        return super().get_queryset(request).prefetch_related('assigned_to')
+        return super().get_queryset(request).prefetch_related('developer_assignments__developer')
 
     @admin.display(description='Assigned To')
     def get_assigned_to(self, obj):
-        return ", ".join(u.email for u in obj.assigned_to.all())
-
+        return ", ".join(a.developer.email for a in obj.developer_assignments.filter(is_active=True))
 
 @admin.register(TaskComment)
 class TaskCommentAdmin(admin.ModelAdmin):
@@ -85,3 +83,7 @@ class LookupValueAdmin(admin.ModelAdmin):
         if obj and obj.is_default:
             return False
         return super().has_delete_permission(request, obj)
+
+admin.site.register(ProjectTeamLeaderAssignment)
+admin.site.register(TaskDeveloperAssignment)
+admin.site.register(SubTask)

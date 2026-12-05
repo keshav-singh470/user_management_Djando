@@ -1,6 +1,6 @@
 from django.db.models import Q
 
-from .models import Project, ProjectTask
+from .models import Project, ProjectTask, SubTask
 from .permissions import role_of
 from .models import User
 
@@ -25,9 +25,15 @@ def visible_projects(user):
     if role == 'Client':
         return Project.objects.filter(client=user)
     if role == 'Team Leader':
-        return Project.objects.filter(team_leaders=user)              # projects the Manager assigned to him
+        # naye mapping model se: project tabhi dikhega jab active assignment ho
+        return Project.objects.filter(
+            team_leader_assignments__team_leader=user,
+            team_leader_assignments__is_active=True).distinct()
     if role == 'Developer':
-        return Project.objects.filter(tasks__assigned_to=user, tasks__is_active=True).distinct()
+        return Project.objects.filter(
+            tasks__developer_assignments__developer=user,
+            tasks__developer_assignments__is_active=True,
+            tasks__is_active=True).distinct()
     return Project.objects.none()
 
 
@@ -39,13 +45,27 @@ def visible_tasks(user):
     if role in ('Manager', 'Client'):
         return ProjectTask.objects.filter(project__in=visible_projects(user))
     if role == 'Team Leader':
-        # only his own team's work: tasks he created (or old tasks assigned to him)
+        # apni hi team ka kaam: jo task usne banaya, ya jo task usko kabhi assign hua ho
         return ProjectTask.objects.filter(project__in=visible_projects(user)).filter(
-            Q(created_by=user) | Q(assigned_to=user)).distinct()
+            Q(created_by=user) |
+            Q(developer_assignments__developer=user, developer_assignments__is_active=True)
+        ).distinct()
     if role == 'Developer':
-        return ProjectTask.objects.filter(assigned_to=user)
+        return ProjectTask.objects.filter(
+            developer_assignments__developer=user,
+            developer_assignments__is_active=True).distinct()
     return ProjectTask.objects.none()
 
+def visible_subtasks(user):
+    """SubTasks this user may see."""
+    role = role_of(user)
+    if role in FULL_ACCESS_ROLES:
+        return SubTask.objects.all()
+    if role in ('Manager', 'Client', 'Team Leader'):
+        return SubTask.objects.filter(task__in=visible_tasks(user))
+    if role == 'Developer':
+        return SubTask.objects.filter(assigned_developer=user)
+    return SubTask.objects.none()
 
 def can_see_inactive(user):
     """Soft-deleted records (?all=true / ?is_active=false) only for these roles."""
