@@ -160,7 +160,17 @@ class LookupField(serializers.SlugRelatedField):
         super().__init__(**kwargs)
 
     def to_internal_value(self, data):
-        if isinstance(data, bool) or not isinstance(data, str):
+        if isinstance(data, bool):
+            raise serializers.ValidationError('Value must be text or a lookup id, for example "In Progress" or 3.')
+
+        if isinstance(data, int) or (isinstance(data, str) and data.strip().isdigit()):
+            obj = self.get_queryset().filter(pk=int(data)).first()
+            if not obj:
+                raise serializers.ValidationError(
+                    f"No {LOOKUP_LABELS.get(self.category, 'value')} found with id {data} in this category.")
+            return obj
+
+        if not isinstance(data, str):
             raise serializers.ValidationError('Value must be text, for example "In Progress".')
         name = ' '.join(data.split())
         if not name:
@@ -816,6 +826,9 @@ class ProjectSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
             raise serializers.ValidationError("A project with this title already exists.")
         return value
 
+    def validate_description(self, value):
+        return validate_general_text(value, 'Description', min_len=5, max_len=2000)
+
     def validate_date_of_completion(self, value):
         if value and not self.instance and value < timezone.localdate():
             raise serializers.ValidationError("Completion date cannot be in the past for a new project.")
@@ -1083,6 +1096,9 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
             raise serializers.ValidationError("A task with this title already exists in this project.")
         return value
 
+    def validate_description(self, value):
+        return validate_general_text(value, 'Description', min_len=5, max_len=2000)
+
     def validate_estimated_hours(self, value):
         if value is not None and value <= 0:
             raise serializers.ValidationError("Estimated hours must be greater than 0.")
@@ -1186,6 +1202,9 @@ class SubTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
         if qs.exists():
             raise serializers.ValidationError("A SubTask with this title already exists in this task.")
         return value
+
+    def validate_description(self, value):
+        return validate_general_text(value, 'Description', min_len=5, max_len=2000)
 
     def validate(self, attrs):
         task = self.context.get('task') or (self.instance.task if self.instance else None)
