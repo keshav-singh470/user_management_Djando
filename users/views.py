@@ -1757,10 +1757,11 @@ class SubTaskListCreateView(APIView):
         return paginator.get_paginated_response(SubTaskSerializer(page, many=True).data)
 
     def post(self, request, task_id):
-        if not can_manage_subtasks(request.user):
-            raise APIError("Only a Super Admin, Admin, Manager or Team Leader can create a sub-task.",
-                           status_code=403)
         task = self.get_task(task_id)
+        if not can_modify_task(request.user, task):
+            raise APIError(
+                "Only the Team Leader who created this task (or the project's Manager/Admin) can create a sub-task for it.",
+                status_code=403)
         serializer = SubTaskSerializer(data=request.data, context={'task': task})
         serializer.is_valid(raise_exception=True)
         subtask = serializer.save(task=task, created_by=request.user)

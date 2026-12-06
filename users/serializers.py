@@ -1245,7 +1245,18 @@ class SubTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
 
     def to_representation(self, instance):
         ret = super().to_representation(instance)
-        ret['task'] = {"id": instance.task.id, "title": instance.task.title}
+        task = instance.task
+        project = task.project
+        ret['task'] = {
+            'id': task.id,
+            'title': task.title,
+            'team_leader': _user_summary(task.created_by),               
+            'project': {
+                'id': project.id,
+                'title': project.title,
+                'manager': _user_summary(project.assigned_manager),       
+            },
+        }
         ret['status'] = {'id': instance.status_id, 'name': instance.status.name} if instance.status else None
         ret['assigned_developer'] = _user_summary(instance.assigned_developer)
         for field in ['deleted_at', 'deleted_by', 'modified_by']:
@@ -1253,4 +1264,4 @@ class SubTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
                 ret.pop(field, None)
         if not instance.modified_by:
             ret.pop('modified_at', None)
-        return ret 
+        return ret
