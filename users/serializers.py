@@ -872,6 +872,8 @@ class ProjectSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
         ret = super().to_representation(instance)
         ret['client'] = self._format_client(instance.client)
         ret['assigned_manager'] = self._format_user(instance.assigned_manager)
+        ret['type'] = {'id': instance.type_id, 'name': instance.type.name} if instance.type else None
+        ret['status'] = {'id': instance.status_id, 'name': instance.status.name} if instance.status else None
         if _is_client(self):
             for field in ('created_by', 'modified_by', 'deleted_by', 'restored_by', 'team_leaders'):
                 ret.pop(field, None)
@@ -1123,6 +1125,7 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
     def to_representation(self, instance):
         ret = super().to_representation(instance)
         ret['project'] = {"id": instance.project.id, "title": instance.project.title}
+        ret['status'] = {'id': instance.status_id, 'name': instance.status.name} if instance.status else None
         ret['assigned_to'] = [_user_summary(a.developer) for a in
                               instance.developer_assignments.filter(is_active=True).select_related('developer')]
         if _is_client(self):
@@ -1209,6 +1212,7 @@ class SubTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
     def to_representation(self, instance):
         ret = super().to_representation(instance)
         ret['task'] = {"id": instance.task.id, "title": instance.task.title}
+        ret['status'] = {'id': instance.status_id, 'name': instance.status.name} if instance.status else None
         ret['assigned_developer'] = _user_summary(instance.assigned_developer)
         for field in ['deleted_at', 'deleted_by', 'modified_by']:
             if ret.get(field) is None:
