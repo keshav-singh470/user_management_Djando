@@ -1683,8 +1683,12 @@ class TaskDeveloperAssignView(APIView):
         current = [a.developer for a in task.developer_assignments.filter(is_active=True).select_related('developer')]
         response = {
             'message': 'Developer(s) assigned.' if assigned else 'No new Developer was assigned.',
-            'task': {'id': task.id, 'title': task.title},
-            'assigned_by': _person(request.user),
+            'task': {
+                'id': task.id,
+                'title': task.title,
+                'project': {'id': task.project.id, 'title': task.project.title},    
+            },
+            'assigned_by': {**_person(request.user), 'role': role_of(request.user)},    
             'developers': [_person(u) for u in current],
         }
         if errors:
