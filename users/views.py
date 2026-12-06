@@ -1109,29 +1109,36 @@ class TaskListView(APIView):
 
 class ProjectTaskDetailView(APIView):
     """
-    GET    /api/tasks/<id>/ -> Task with its comments
+    GET    /api/tasks/<id>/                        -> Task with its comments
+    GET    /api/projects/<project_id>/tasks/<id>/   -> same Task, uske Project ke context ke saath
     PATCH  /api/tasks/<id>/ -> Update (Manager/Team Leader: all fields, assigned user: status only)
     DELETE /api/tasks/<id>/ -> Soft delete (Manager / Team Leader only)
     """
     permission_classes = [IsAuthenticated]
 
-    def get_object(self, pk, allow_inactive=False):
+    def get_object(self, pk, project_id=None, allow_inactive=False):
         if not visible_tasks(self.request.user).filter(pk=pk).exists():
             raise APIError(
                 f'Task with id {pk} is not available. It was never created, or you do not have access to it.',
                 status_code=404)
         if allow_inactive:
-            return ProjectTask.objects.filter(pk=pk).first()
-        return fetch_active(ProjectTask, pk, 'Task', f'PUT /api/tasks/{pk}/activate/')
+            task = ProjectTask.objects.filter(pk=pk).first()
+        else:
+            task = fetch_active(ProjectTask, pk, 'Task', f'PUT /api/tasks/{pk}/activate/')
+        # naya: agar URL mein project_id diya hai, check karo ye Task usi Project ka hai ya nahi
+        if task and project_id and task.project_id != project_id:
+            raise APIError(f'Task {pk} does not belong to Project {project_id}.', status_code=404,
+                           hint=f'This Task actually belongs to Project {task.project_id}. Check the URL.')
+        return task
 
-    def get(self, request, pk):
-        task = self.get_object(pk)
+    def get(self, request, pk, project_id=None):
+        task = self.get_object(pk, project_id)
         if not task:
             raise APIError('Task not found.', status_code=404)
         return Response(ProjectTaskSerializer(task, context={'request': request, 'include_comments': True}).data)
 
-    def patch(self, request, pk):
-        task = self.get_object(pk, allow_inactive=True)
+    def patch(self, request, pk, project_id=None):
+        task = self.get_object(pk, project_id, allow_inactive=True)
         if not task:
             raise APIError('Task not found.', status_code=404)
 
@@ -1181,11 +1188,11 @@ class ProjectTaskDetailView(APIView):
 
         return Response(ProjectTaskSerializer(task, context={'request': request, 'include_comments': True}).data)
 
-    def put(self, request, pk):
-        return self.patch(request, pk)
+    def put(self, request, pk, project_id=None):
+        return self.patch(request, pk, project_id)
 
-    def delete(self, request, pk):
-        task = self.get_object(pk)
+    def delete(self, request, pk, project_id=None):
+        task = self.get_object(pk, project_id)
         if not task:
             raise APIError('Task not found.', status_code=404)
         if not can_modify_task(request.user, task):
@@ -1772,25 +1779,29 @@ class SubTaskListCreateView(APIView):
 
 class SubTaskDetailView(APIView):
     """
-    GET    /api/subtasks/<id>/ -> single sub-task
+    GET    /api/subtasks/<id>/                    -> single sub-task
+    GET    /api/tasks/<task_id>/subtasks/<id>/     -> same sub-task, uske Task ke context ke saath
     PATCH  /api/subtasks/<id>/ -> Manager/TL: all fields; assigned Developer: status only
     DELETE /api/subtasks/<id>/ -> soft delete
     """
     permission_classes = [IsAuthenticated]
 
-    def get_object(self, pk, allow_inactive=False):
+    def get_object(self, pk, task_id=None, allow_inactive=False):
         if not visible_subtasks(self.request.user).filter(pk=pk).exists():
             raise APIError(f'SubTask with id {pk} is not available. It was never created, or you do not have access to it.',
                            status_code=404)
-        if allow_inactive:
-            return SubTask.objects.filter(pk=pk).first()
-        return fetch_active(SubTask, pk, 'SubTask')
+        subtask = SubTask.objects.filter(pk=pk).first() if allow_inactive else fetch_active(SubTask, pk, 'SubTask')
+        # naya: agar URL mein task_id diya hai, to check karo ye SubTask usi Task ka hai ya nahi
+        if task_id and subtask.task_id != task_id:
+            raise APIError(f'SubTask {pk} does not belong to Task {task_id}.', status_code=404,
+                           hint=f'This SubTask actually belongs to Task {subtask.task_id}. Check the URL.')
+        return subtask
 
-    def get(self, request, pk):
-        return Response(SubTaskSerializer(self.get_object(pk)).data)
+    def get(self, request, pk, task_id=None):
+        return Response(SubTaskSerializer(self.get_object(pk, task_id)).data)
 
-    def patch(self, request, pk):
-        subtask = self.get_object(pk, allow_inactive=True)
+    def patch(self, request, pk, task_id=None):
+        subtask = self.get_object(pk, task_id, allow_inactive=True)
         is_assignee = subtask.assigned_developer_id == request.user.id
         is_manager = can_modify_subtask(request.user, subtask)
         if not (is_assignee or is_manager):
@@ -1806,8 +1817,8 @@ class SubTaskDetailView(APIView):
         subtask = serializer.save(modified_by=request.user)
         return Response(SubTaskSerializer(subtask).data)
 
-    def delete(self, request, pk):
-        subtask = self.get_object(pk)
+    def delete(self, request, pk, task_id=None):
+        subtask = self.get_object(pk, task_id)
         if not can_modify_subtask(request.user, subtask):
             raise APIError('You are not allowed to delete this sub-task.', status_code=403)
         subtask.is_active = False
@@ -1817,6 +1828,7 @@ class SubTaskDetailView(APIView):
         log_activity(request.user, 'deleted', f'Deleted sub-task "{subtask.title}"',
                     project=subtask.task.project, task=subtask.task)
         return Response({'message': 'SubTask has been deleted.'})
+
 
 class SubTaskListView(APIView):
     """

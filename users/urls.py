@@ -47,6 +47,7 @@ urlpatterns = [
     path('tasks/', views.TaskListView.as_view()),
     path('projects/<int:project_id>/tasks/', views.ProjectTaskListCreateView.as_view()),
     path('tasks/<int:pk>/', views.ProjectTaskDetailView.as_view()),
+    path('projects/<int:project_id>/tasks/<int:pk>/', views.ProjectTaskDetailView.as_view()),
     path('tasks/<int:task_id>/comments/', views.TaskCommentListCreateView.as_view()),
     path('comments/<int:pk>/', views.TaskCommentDetailView.as_view()),
     path('tasks/<int:pk>/activate/', views.ProjectTaskActivateView.as_view()),
@@ -68,7 +69,8 @@ urlpatterns = [
     path('tasks/<int:pk>/developers/', views.TaskDeveloperAssignView.as_view(), name='task-developers'),
     path('tasks/<int:pk>/developers/<int:user_id>/', views.TaskDeveloperAssignView.as_view(), name='task-developer-remove'),
     path('tasks/<int:task_id>/subtasks/', views.SubTaskListCreateView.as_view()),
-    path('subtasks/<int:pk>/', views.SubTaskDetailView.as_view()),
     path('subtasks/', views.SubTaskListView.as_view()),
+    path('subtasks/<int:pk>/', views.SubTaskDetailView.as_view()),
+    path('tasks/<int:task_id>/subtasks/<int:pk>/', views.SubTaskDetailView.as_view()),   # <-- naya
     path('dashboard/projects-overview/', views.ProjectOverviewView.as_view()),
 ]
