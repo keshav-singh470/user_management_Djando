@@ -1096,6 +1096,11 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
             raise serializers.ValidationError("A task with this title already exists in this project.")
         return value
 
+    def validate_start_date(self, value):
+        if value and not self.instance and value < timezone.localdate():
+            raise serializers.ValidationError("Start date cannot be in the past for a new task.")
+        return value
+
     def validate_description(self, value):
         return validate_general_text(value, 'Description', min_len=5, max_len=2000)
 
