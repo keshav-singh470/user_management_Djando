@@ -70,4 +70,5 @@ urlpatterns = [
     path('tasks/<int:task_id>/subtasks/', views.SubTaskListCreateView.as_view()),
     path('subtasks/<int:pk>/', views.SubTaskDetailView.as_view()),
     path('subtasks/', views.SubTaskListView.as_view()),
+    path('dashboard/projects-overview/', views.ProjectOverviewView.as_view()),
 ]

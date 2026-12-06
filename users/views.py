@@ -2128,3 +2128,94 @@ class DashboardView(APIView):
                 'overdue': overdue,
             },
         })
+
+class ProjectOverviewView(APIView):
+    """
+    GET /api/dashboard/projects-overview/ -> Super Admin / Admin only.
+    Filters: ?project=<id>, ?manager=<id>, ?team_leader=<id>, ?developer=<id>,
+             ?task=<id> ( Overview of that project), ?status=, ?type=
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if role_of(request.user) not in ('Super Admin', 'Admin'):
+            raise APIError('Only a Super Admin or Admin can view this overview.', status_code=403)
+
+        projects = Project.objects.filter(is_active=True).select_related(
+            'assigned_manager', 'status').prefetch_related('tasks__status')
+
+        # ----- Filters -----
+        project_id = query_int(request, 'project')
+        if project_id:
+            projects = projects.filter(pk=project_id)
+
+        task_id = query_int(request, 'task')
+        if task_id:
+            task = fetch_active(ProjectTask, task_id, 'Task')
+            projects = projects.filter(pk=task.project_id)
+
+        manager_id = query_int(request, 'manager')
+        if manager_id:
+            projects = projects.filter(assigned_manager_id=manager_id)
+
+        team_leader_id = query_int(request, 'team_leader')
+        if team_leader_id:
+            projects = projects.filter(
+                team_leader_assignments__team_leader_id=team_leader_id,
+                team_leader_assignments__is_active=True)
+
+        developer_id = query_int(request, 'developer')
+        if developer_id:
+            projects = projects.filter(
+                tasks__developer_assignments__developer_id=developer_id,
+                tasks__developer_assignments__is_active=True,
+                tasks__is_active=True)
+
+        status_value = query_lookup(request, 'status', 'project_status')
+        if status_value:
+            projects = projects.filter(status__name__iexact=status_value)
+
+        type_value = query_lookup(request, 'type', 'project_type')
+        if type_value:
+            projects = projects.filter(type__name__iexact=type_value)
+
+        projects = projects.distinct()
+
+        total = projects.count()
+        if total == 0:
+            return Response({'total_projects': 0, 'overall_progress_percent': 0,
+                            'by_status': {}, 'by_manager': []})
+
+        by_status = {}
+        by_manager = {}
+        progress_sum = 0
+
+        for project in projects:
+            tasks = [t for t in project.tasks.all() if t.is_active]
+            pct = round(sum(1 for t in tasks if t.status and t.status.name == 'Completed') * 100 / len(tasks)) if tasks else 0
+            progress_sum += pct
+
+            status_name = project.status.name if project.status else 'Unknown'
+            by_status[status_name] = by_status.get(status_name, 0) + 1
+
+            manager = project.assigned_manager
+            key = manager.id if manager else 'unassigned'
+            if key not in by_manager:
+                by_manager[key] = {'manager': _person(manager) if manager else None,
+                                   'project_count': 0, 'progress_total': 0}
+            by_manager[key]['project_count'] += 1
+            by_manager[key]['progress_total'] += pct
+
+        manager_list = [{
+            'manager': entry['manager'],
+            'project_count': entry['project_count'],
+            'avg_progress_percent': round(entry['progress_total'] / entry['project_count']),
+        } for entry in by_manager.values()]
+        manager_list.sort(key=lambda m: -m['project_count'])
+
+        return Response({
+            'total_projects': total,
+            'overall_progress_percent': round(progress_sum / total),
+            'by_status': by_status,
+            'by_manager': manager_list,
+        })
