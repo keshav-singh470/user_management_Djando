@@ -874,7 +874,7 @@ class ProjectDetailView(APIView):
         project = self.get_object(pk, allow_inactive=True)
         role = role_of(request.user)
         if role == 'Manager':
-            allowed_fields = {'status', 'description', 'uploaded_files'}
+            allowed_fields = {'status', 'description', 'uploaded_files', 'remove_attachment_ids'}   # <-- add kiya
             not_allowed = set(request.data.keys()) - allowed_fields
             if not_allowed:
                 raise APIError(
@@ -885,6 +885,17 @@ class ProjectDetailView(APIView):
                         f"{', '.join(sorted(allowed_fields))}.")
                 )
 
+            # naya: Manager sirf wahi attachments hata sakta hai jo usne khud upload ki thi
+            remove_ids = request.data.get('remove_attachment_ids')
+            if remove_ids:
+                others = project.attachments.filter(id__in=remove_ids).exclude(uploaded_by=request.user)
+                if others.exists():
+                    raise APIError(
+                        "You can only remove attachments that you uploaded yourself.",
+                        status_code=403,
+                        hint=f"Attachment id(s) {list(others.values_list('id', flat=True))} were uploaded by someone else."
+                    )
+               
         data = request.data.copy()
         raw_is_active = data.pop('is_active', None)
 
@@ -1500,7 +1511,7 @@ def build_work(target, viewer, project_id=None):
         item = {'project': _project_head(project), 'summary': _summary(project_tasks)}
         if role == 'Team Leader':
             devs = {}
-            for t in project_tasks:                                       # <-- naya: sahi task list pe loop
+            for t in project_tasks:                                        
                 for a in t.developer_assignments.filter(is_active=True):
                     if role_of(a.developer) == 'Developer':
                         _add_task(devs.setdefault(a.developer.id, _dev_entry(a.developer, True)), t)
