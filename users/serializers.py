@@ -1208,6 +1208,11 @@ class SubTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
             raise serializers.ValidationError("A SubTask with this title already exists in this task.")
         return value
 
+    def validate_deadline_date(self, value):
+        if value and not self.instance and value < timezone.localdate():
+            raise serializers.ValidationError("Deadline date cannot be in the past for a new SubTask.")
+        return value
+
     def validate_description(self, value):
         return validate_general_text(value, 'Description', min_len=5, max_len=2000)
 
