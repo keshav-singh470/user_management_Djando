@@ -1589,7 +1589,6 @@ class ProjectTeamLeaderView(APIView):
         serializer = TeamLeaderAssignSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        # Ek-ek karke assign karo, taaki ek duplicate TL baaki sabko block na kare
         assigned, errors = [], []
         for team_leader in serializer.validated_data['team_leaders']:
             try:
@@ -1601,16 +1600,17 @@ class ProjectTeamLeaderView(APIView):
         if assigned:
             log_activity(request.user, 'assigned', 'Assigned Team Leader(s): ' + ', '.join(assigned), project=project)
 
-        current = [a.team_leader for a in
-                   project.team_leader_assignments.filter(is_active=True).select_related('team_leader')]
+        current = project.team_leader_assignments.filter(is_active=True).select_related('team_leader')
         response = {
             'message': 'Team Leaders assigned.' if assigned else 'No new Team Leader was assigned.',
             'project': _project_head(project),
             'assigned_by': _person(request.user),
-            'team_leaders': [_person(u) for u in current],
+            'team_leaders': [
+                {'mapping_id': a.id, **_person(a.team_leader)} for a in current    
+            ],
         }
         if errors:
-            response['errors'] = errors     # jo already assigned the, unka error yaha dikhega
+            response['errors'] = errors
         return Response(response)
 
     def delete(self, request, pk, user_id):
@@ -2230,4 +2230,209 @@ class ProjectOverviewView(APIView):
             'overall_progress_percent': round(progress_sum / total),
             'by_status': by_status,
             'by_manager': manager_list,
+        })
+
+
+# ==========================================
+# BULK UPDATE / DELETE
+# ==========================================
+
+BULK_MODELS_MAP = {
+    'Profile': Profile,
+    'LookupValue': LookupValue,
+    'User': User,
+    'Project': Project,
+    'ProjectTask': ProjectTask,
+    'SubTask': SubTask,
+}
+BULK_SERIALIZERS = {
+    'Profile': ProfileSerializer,
+    'LookupValue': LookupValueSerializer,
+    'User': UserSerializer,
+    'Project': ProjectSerializer,
+    'ProjectTask': ProjectTaskSerializer,
+    'SubTask': SubTaskSerializer,
+}
+HARD_DELETE_ONLY_MODELS = ('Profile', 'LookupValue')   # ye hamesha hard delete hote hain (no soft-delete fields)
+MANAGER_PROJECT_FIELDS = {'status', 'description', 'uploaded_files', 'remove_attachment_ids', 'assigned_manager'}
+
+
+DEVELOPER_TASK_FIELDS = {'status'}   # Developer sirf apne task/subtask ka status hi bulk mein update kar sakta hai
+
+def bulk_permission_scope(user, model_name, instance):
+    """
+    Return value:
+      None            -> permission hi nahi hai
+      'all'           -> sabhi fields update/delete kar sakta hai
+      ek set()        -> sirf in fields ko update kar sakta hai (delete allowed nahi is case mein)
+    """
+    role = role_of(user)
+
+    if model_name in ('Profile', 'LookupValue'):
+        return 'all' if role in ('Super Admin', 'Admin') else None
+
+    if model_name == 'User':
+        if role not in ('Super Admin', 'Admin'):
+            return None
+        if instance.pk == user.pk:
+            return None
+        allowed = PROTECTED_PROFILES.get(role_of(instance))
+        if allowed and role not in allowed:
+            return None
+        return 'all'
+
+    if model_name == 'Project':
+        if role in ('Super Admin', 'Admin'):
+            return 'all'
+        if role == 'Manager' and instance.assigned_manager_id == user.id:
+            return MANAGER_PROJECT_FIELDS
+        return None
+
+    if model_name == 'ProjectTask':
+        if can_modify_task(user, instance):
+            return 'all'
+        # naya: assigned Developer bulk mein bhi sirf status update kar sakta hai
+        if instance.developer_assignments.filter(developer_id=user.id, is_active=True).exists():
+            return DEVELOPER_TASK_FIELDS
+        return None
+
+    if model_name == 'SubTask':
+        if can_modify_subtask(user, instance):
+            return 'all'
+        if instance.assigned_developer_id == user.id:
+            return DEVELOPER_TASK_FIELDS
+        return None
+
+    return None
+
+
+class BulkUpdateView(APIView):
+    """
+    POST /api/bulk/update/
+
+    Do tarike se bhej sakte ho:
+
+    1) Sabko SAME value se update karna:
+       {"model": "User", "ids": [27, 28, 29], "data": {"status": "Inactive"}}
+
+    2) Har ID ko ALAG-ALAG value se update karna:
+       {"model": "User", "items": [
+           {"id": 27, "data": {"first_name": "Rahul", "last_name": "Sharma", "mobile": "9876543210"}},
+           {"id": 28, "data": {"mobile": "9876543211"}}
+       ]}
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        model_name = request.data.get('model')
+        if model_name not in BULK_MODELS_MAP:
+            raise APIError(f"'{model_name}' is not a supported model.", status_code=400,
+                           hint=f"Supported models: {', '.join(BULK_MODELS_MAP)}.")
+
+        # naya: 'items' bheja hai to har ID ki apni alag data hogi
+        items = request.data.get('items')
+        if items is not None:
+            if not isinstance(items, list) or not items:
+                raise APIError("items must be a non-empty list of {id, data} objects.", status_code=400)
+            pairs = []
+            for entry in items:
+                if not isinstance(entry, dict) or 'id' not in entry or 'data' not in entry:
+                    raise APIError("Each item must look like {'id': <id>, 'data': {...}}.", status_code=400)
+                if not isinstance(entry['data'], dict) or not entry['data']:
+                    raise APIError(f"item id {entry.get('id')}: data must be a non-empty object.", status_code=400)
+                pairs.append((entry['id'], entry['data']))
+        else:
+            # purana tareeka: sabko same 'data' se update karna
+            ids = request.data.get('ids')
+            data = request.data.get('data')
+            if not isinstance(ids, list) or not ids:
+                raise APIError("ids must be a non-empty list, for example [1, 2, 3].", status_code=400)
+            if not isinstance(data, dict) or not data:
+                raise APIError("data must be a non-empty object of fields to update.", status_code=400)
+            pairs = [(obj_id, data) for obj_id in ids]
+
+        model = BULK_MODELS_MAP[model_name]
+        serializer_class = BULK_SERIALIZERS[model_name]
+        updated, errors = [], []
+
+        for obj_id, item_data in pairs:
+            instance = model.objects.filter(pk=obj_id).first()
+            if not instance:
+                errors.append({'id': obj_id, 'error': f'{model_name} with id {obj_id} does not exist.'})
+                continue
+
+            scope = bulk_permission_scope(request.user, model_name, instance)
+            if scope is None:
+                errors.append({'id': obj_id, 'error': "You don't have permission to update this record."})
+                continue
+            if scope != 'all':
+                not_allowed = set(item_data.keys()) - scope
+                if not_allowed:
+                    errors.append({'id': obj_id,
+                                   'error': f"You can only update: {', '.join(sorted(scope))}. "
+                                            f"Not allowed: {', '.join(sorted(not_allowed))}."})
+                    continue
+
+            serializer = serializer_class(instance, data=item_data, partial=True, context={'request': request})
+            if not serializer.is_valid():
+                errors.append({'id': obj_id, 'error': serializer.errors})
+                continue
+            serializer.save(modified_by=request.user)
+            updated.append(obj_id)
+
+        return Response({
+            'message': f'{len(updated)} {model_name} record(s) updated.',
+            'updated_ids': updated,
+            'errors': errors,
+        })
+
+class BulkDeleteView(APIView):
+    """
+    POST /api/bulk/delete/
+    Body (soft-delete models): {"model": "Project", "ids": [1, 2]}
+    Body (hard-delete):         {"model": "LookupValue", "ids": [3, 5, 9]}
+    """
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        model_name = request.data.get('model')
+        ids = request.data.get('ids')
+        hard = request.data.get('hard', False)
+
+        if model_name not in BULK_MODELS_MAP:
+            raise APIError(f"'{model_name}' is not a supported model.", status_code=400,
+                           hint=f"Supported models: {', '.join(BULK_MODELS_MAP)}.")
+        if not isinstance(ids, list) or not ids:
+            raise APIError("ids must be a non-empty list, for example [1, 2, 3].", status_code=400)
+
+        model = BULK_MODELS_MAP[model_name]
+        deleted, errors = [], []
+
+        for obj_id in ids:
+            instance = model.objects.filter(pk=obj_id).first()
+            if not instance:
+                errors.append({'id': obj_id, 'error': f'{model_name} with id {obj_id} does not exist.'})
+                continue
+
+            scope = bulk_permission_scope(request.user, model_name, instance)
+            if scope != 'all':      # None ya partial scope — dono case mein delete allowed nahi
+                errors.append({'id': obj_id, 'error': "You don't have permission to delete this record."})
+                continue
+
+            if model_name in HARD_DELETE_ONLY_MODELS or hard:
+                if hard and role_of(request.user) not in HARD_DELETE_ROLES:
+                    errors.append({'id': obj_id, 'error': 'Only a Super Admin can permanently delete this record.'})
+                    continue
+                instance.delete()
+            else:
+                instance.is_active = False
+                instance.deleted_at = timezone.now()
+                instance.deleted_by = request.user
+                instance.save()
+            deleted.append(obj_id)
+
+        return Response({
+            'message': f'{len(deleted)} {model_name} record(s) deleted.',
+            'deleted_ids': deleted,
+            'errors': errors,
         })

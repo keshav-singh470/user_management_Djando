@@ -780,6 +780,20 @@ class ProjectSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
             return 0
         done = sum(1 for t in tasks if t.status and t.status.name == 'Completed')
         return round(done * 100 / len(tasks))
+
+    def validate(self, attrs):
+        # New: A Project cannot be marked as Completed until all its Tasks are Completed.
+        new_status = attrs.get('status')
+        if self.instance and new_status and new_status.name == 'Completed':
+            old_name = self.instance.status.name if self.instance.status else None
+            if old_name != 'Completed':
+                pending = self.instance.tasks.filter(is_active=True).exclude(status__name='Completed')
+                if pending.exists():
+                    names = ', '.join(f"'{t.title}' ({t.status.name if t.status else 'No status'})" for t in pending)
+                    raise serializers.ValidationError({
+                        'status': f"Cannot mark this Project as Completed — {pending.count()} Task(s) are still not completed: {names}."
+                    })
+        return attrs
         
     def validate_uploaded_files(self, files):
         for f in files:
@@ -1124,6 +1138,18 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
             raise serializers.ValidationError({
                 'deadline_date': f"Deadline date cannot be after the project's completion date ({project.date_of_completion})."
             })
+
+         
+        new_status = attrs.get('status')
+        if self.instance and new_status and new_status.name == 'Completed':
+            old_name = self.instance.status.name if self.instance.status else None
+            if old_name != 'Completed':
+                pending = self.instance.subtasks.filter(is_active=True).exclude(status__name='Completed')
+                if pending.exists():
+                    names = ', '.join(f"'{s.title}' ({s.status.name if s.status else 'No status'})" for s in pending)
+                    raise serializers.ValidationError({
+                        'status': f"Cannot mark this Task as Completed — {pending.count()} SubTask(s) are still not completed: {names}."
+                    })
         return attrs
 
     def create(self, validated_data):

@@ -73,4 +73,7 @@ urlpatterns = [
     path('subtasks/<int:pk>/', views.SubTaskDetailView.as_view()),
     path('tasks/<int:task_id>/subtasks/<int:pk>/', views.SubTaskDetailView.as_view()),   # <-- naya
     path('dashboard/projects-overview/', views.ProjectOverviewView.as_view()),
+
+    path('bulk/update/', views.BulkUpdateView.as_view()),
+    path('bulk/delete/', views.BulkDeleteView.as_view()),
 ]
