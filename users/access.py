@@ -1,10 +1,10 @@
 from django.db.models import Q
 
-from .models import Project, ProjectTask, SubTask
+from .models import Project, ProjectTask, SubTask, User
 from .permissions import role_of
-from .models import User
 
 FULL_ACCESS_ROLES = ('Super Admin', 'Admin')
+
 
 def visible_users(user):
     """Users this viewer may see."""
@@ -16,16 +16,15 @@ def visible_users(user):
 
 
 def visible_projects(user):
-    """Projects this user may see. Every list and detail view starts from this."""
+    """Projects this user may see."""
     role = role_of(user)
     if role in FULL_ACCESS_ROLES:
         return Project.objects.all()
     if role == 'Manager':
-        return Project.objects.filter(assigned_manager=user)          # only an Admin creates projects
+        return Project.objects.filter(assigned_manager=user)
     if role == 'Client':
         return Project.objects.filter(client=user)
     if role == 'Team Leader':
-        # naye mapping model se: project tabhi dikhega jab active assignment ho
         return Project.objects.filter(
             team_leader_assignments__team_leader=user,
             team_leader_assignments__is_active=True).distinct()
@@ -38,7 +37,7 @@ def visible_projects(user):
 
 
 def visible_tasks(user):
-    """Tasks this user may see."""
+    """Tasks this user may see. Deleted project ke tasks nahi dikhenge."""
     role = role_of(user)
     tasks = ProjectTask.objects.filter(project__is_active=True)
     if role in FULL_ACCESS_ROLES:
@@ -58,7 +57,7 @@ def visible_tasks(user):
 
 
 def visible_subtasks(user):
-    """SubTasks this user may see."""
+    """SubTasks this user may see. Deleted task/project ke subtasks nahi dikhenge."""
     role = role_of(user)
     subtasks = SubTask.objects.filter(task__is_active=True, task__project__is_active=True)
     if role in FULL_ACCESS_ROLES:
@@ -68,3 +67,8 @@ def visible_subtasks(user):
     if role == 'Developer':
         return subtasks.filter(assigned_developer=user)
     return SubTask.objects.none()
+
+
+def can_see_inactive(user):
+    """Soft-deleted records (?all=true / ?is_active=false) only for these roles."""
+    return role_of(user) in ('Super Admin', 'Admin', 'Manager')
