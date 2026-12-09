@@ -1,8 +1,8 @@
 {
   "info": {
-    "name": "Project Management APIs (v6)",
-    "_postman_id": "pm-complete-suite-2026-v6",
-    "description": "Project Management API: complete test suite covering every endpoint in config/urls.py and users/urls.py.\nBefore you start: edit admin_email and admin_password in the collection variables (a user with the 'Super Admin' profile). Run the server (python manage.py runserver) and make sure migrations are applied (default Profiles and Lookup values exist).\nRun the whole collection in order (Runner), or folder by folder:\n1. Auth, Change Password, Logout, Health, Schema/Docs, OTP & Error Handling\n2. Setup: creates Manager, Manager Two, Team Leader, Team Leader Two, Developer, Developer Two, Human Resource, and Client users, then logs each in\n3. Users & Admin Set Password (CRUD, filters, PATCH is_active, soft/hard delete, restore, activate, deactivate, change/set password)\n4. Profiles (CRUD & default profile protection)\n5. Lookups (project_type, project_status, task_status, default & in-use protection)\n6. Clients (legacy /api/clients/ CRUD, filters, restore, activate, deactivate, hard delete)\n7. Projects, Team Leaders, Project Team & Project Activity\n8. Tasks, Task Developers, SubTasks, Task Activity, Work Views & Dashboard\n9. Task Comments & Task Attachments\n10. Access Control (role-based visibility & write permissions)\n11. Cleanup (optional hard-delete of test projects & test client)\nIds and tokens are saved automatically. Re-runs are fine: users and lookup values that already exist give 400 (accepted), titles use {{$timestamp}}.\nFile upload: tick the disabled file row in 'Create Project - With File' and 'Upload Task Attachment'.\nThrottle: 60/min anonymous, 300/min logged in. Swagger: http://127.0.0.1:8000/api/docs/",
+    "name": "Project Management APIs (v7)",
+    "_postman_id": "pm-complete-suite-2026-v7",
+    "description": "Project Management API: complete test suite covering every endpoint in config/urls.py and users/urls.py.\nBefore you start: edit admin_email and admin_password in the collection variables (a user with the 'Super Admin' profile). Run the server (python manage.py runserver) and make sure migrations are applied (default Profiles and Lookup values exist).\nRun the whole collection in order (Runner), or folder by folder:\n1. Auth, Change Password, Logout, Health, Schema/Docs, OTP & Error Handling\n2. Setup: creates Manager, Manager Two, Team Leader, Team Leader Two, Developer, Developer Two, Human Resource, and Client users, then logs each in\n3. Users & Admin Set Password (CRUD, filters, PATCH is_active, soft/hard delete, restore, activate, deactivate, change/set password)\n4. Profiles (CRUD & default profile protection)\n5. Lookups (project_type, project_status, task_status, default & in-use protection)\n6. Clients (legacy /api/clients/ CRUD, filters, restore, activate, deactivate, hard delete)\n7. Projects, Team Leaders, Project Team & Project Activity\n8. Tasks (including nested /projects/<id>/tasks/<id>/), Task Developers, SubTasks (including nested /tasks/<id>/subtasks/<id>/), Task Activity, Work Views & Dashboards (/api/dashboard/, /api/dashboard/projects-overview/)\n9. Task Comments & Task Attachments\n10. Access Control (role-based visibility & write permissions)\n11. Bulk Update & Bulk Delete (/api/bulk/update/, /api/bulk/delete/)\n12. Cleanup (optional hard-delete of test projects & test client)\nIds and tokens are saved automatically. Re-runs are fine: users and lookup values that already exist give 400 (accepted), titles use {{$timestamp}}.\nFile upload: tick the disabled file row in 'Create Project - With File' and 'Upload Task Attachment'.\nThrottle: 60/min anonymous, 300/min logged in. Swagger: http://127.0.0.1:8000/api/docs/",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -253,6 +253,11 @@
     },
     {
       "key": "spare_subtask_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "bulk_subtask_id",
       "value": "",
       "type": "string"
     },
@@ -4908,7 +4913,7 @@
                   "pm.test('Status is 201', () => pm.response.to.have.status(201));",
                   "if (pm.response.code === 201 && j.id !== undefined) { pm.collectionVariables.set('project_id', j.id); }",
                   "if (pm.response.code === 201 && j.title !== undefined) { pm.collectionVariables.set('project_title', j.title); }",
-                  "pm.test('default status is Pending', () => pm.expect(j.status).to.eql('Pending'));"
+                  "pm.test('default status is Pending', () => pm.expect(j.status && j.status.name).to.eql('Pending'));"
                 ]
               }
             }
@@ -5398,7 +5403,7 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('only Pending', () => j.results.forEach(p => pm.expect(p.status).to.eql('Pending')));"
+                  "pm.test('only Pending', () => j.results.forEach(p => pm.expect(p.status && p.status.name).to.eql('Pending')));"
                 ]
               }
             }
@@ -5450,7 +5455,7 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('only that type', () => j.results.forEach(p => pm.expect(p.type).to.eql('QA Web App')));"
+                  "pm.test('only that type', () => j.results.forEach(p => pm.expect(p.type && p.type.name).to.eql('QA Web App')));"
                 ]
               }
             }
@@ -5667,7 +5672,7 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('status changed', () => pm.expect(j.status).to.eql('QA In Review'));"
+                  "pm.test('status changed', () => pm.expect(j.status && j.status.name).to.eql('QA In Review'));"
                 ]
               }
             }
@@ -6353,7 +6358,7 @@
       ]
     },
     {
-      "name": "8. Tasks, Developers, SubTasks & Work Views",
+      "name": "8. Tasks, Developers, SubTasks, Work Views & Dashboards",
       "item": [
         {
           "name": "Team Leader Creates Task For Developer (saves task_id)",
@@ -6372,7 +6377,7 @@
             "url": "{{base_url}}/projects/{{project_id}}/tasks/",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"QA Task {{$timestamp}}\",\n  \"start_date\": \"2026-12-01\",\n  \"deadline_date\": \"2026-12-20\",\n  \"assigned_to\": [\n    \"{{dev_id}}\"\n  ],\n  \"priority\": \"High\",\n  \"estimated_hours\": 8,\n  \"description\": \"Created by Team Leader\"\n}",
+              "raw": "{\n  \"title\": \"QA Task {{$timestamp}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\",\n  \"assigned_to\": [\n    \"{{dev_id}}\"\n  ],\n  \"priority\": \"High\",\n  \"estimated_hours\": 8,\n  \"description\": \"Created by Team Leader\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6390,7 +6395,7 @@
                   "pm.test('Status is 201', () => pm.response.to.have.status(201));",
                   "if (pm.response.code === 201 && j.id !== undefined) { pm.collectionVariables.set('task_id', j.id); }",
                   "if (pm.response.code === 201 && j.title !== undefined) { pm.collectionVariables.set('task_title', j.title); }",
-                  "pm.test('default status is Pending', () => pm.expect(j.status).to.eql('Pending'));",
+                  "pm.test('default status is Pending', () => pm.expect(j.status && j.status.name).to.eql('Pending'));",
                   "pm.test('assigned_to is array', () => pm.expect(j.assigned_to).to.be.an('array'));"
                 ]
               }
@@ -6414,7 +6419,7 @@
             "url": "{{base_url}}/projects/{{project_id}}/tasks/",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"QA Dev2 Task {{$timestamp}}\",\n  \"start_date\": \"2026-12-01\",\n  \"deadline_date\": \"2026-12-20\",\n  \"assigned_to\": [\n    \"{{dev2_id}}\"\n  ]\n}",
+              "raw": "{\n  \"title\": \"QA Dev2 Task {{$timestamp}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\",\n  \"assigned_to\": [\n    \"{{dev2_id}}\"\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6453,7 +6458,7 @@
             "url": "{{base_url}}/projects/{{project_id}}/tasks/",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"QA Mgr Task {{$timestamp}}\",\n  \"start_date\": \"2026-12-01\",\n  \"deadline_date\": \"2026-12-20\",\n  \"assigned_to\": [\n    \"qa.dev@example.com\"\n  ]\n}",
+              "raw": "{\n  \"title\": \"QA Mgr Task {{$timestamp}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\",\n  \"assigned_to\": [\n    \"qa.dev@example.com\"\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6476,6 +6481,45 @@
           ]
         },
         {
+          "name": "Cannot Mark Project Completed While Task Pending (400)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/projects/{{project_id}}/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Completed\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('errors has status', () => pm.expect(j.errors || {}).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Create Task - Assigned To Team Leader Rejected (400)",
           "request": {
             "method": "POST",
@@ -6492,7 +6536,7 @@
             "url": "{{base_url}}/projects/{{project_id}}/tasks/",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"QA TL Assignee {{$timestamp}}\",\n  \"start_date\": \"2026-12-01\",\n  \"deadline_date\": \"2026-12-20\",\n  \"assigned_to\": [\n    \"{{tl_id}}\"\n  ]\n}",
+              "raw": "{\n  \"title\": \"QA TL Assignee {{$timestamp}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\",\n  \"assigned_to\": [\n    \"{{tl_id}}\"\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6531,7 +6575,7 @@
             "url": "{{base_url}}/projects/{{project_id}}/tasks/",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"QA Mgr Assignee {{$timestamp}}\",\n  \"start_date\": \"2026-12-01\",\n  \"deadline_date\": \"2026-12-20\",\n  \"assigned_to\": [\n    \"{{manager_id}}\"\n  ]\n}",
+              "raw": "{\n  \"title\": \"QA Mgr Assignee {{$timestamp}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\",\n  \"assigned_to\": [\n    \"{{manager_id}}\"\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6570,7 +6614,7 @@
             "url": "{{base_url}}/projects/{{project_id}}/tasks/",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"start_date\": \"2026-12-01\",\n  \"deadline_date\": \"2026-12-20\"\n}",
+              "raw": "{\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6593,6 +6637,45 @@
           ]
         },
         {
+          "name": "Create Task - Past Start Date Rejected (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{team_leader_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/projects/{{project_id}}/tasks/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Past Start {{$timestamp}}\",\n  \"start_date\": \"2020-01-01\",\n  \"deadline_date\": \"2027-06-30\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('errors has start_date', () => pm.expect(j.errors || {}).to.have.property('start_date'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Create Task - Deadline Before Start (400)",
           "request": {
             "method": "POST",
@@ -6609,7 +6692,7 @@
             "url": "{{base_url}}/projects/{{project_id}}/tasks/",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Bad Dates {{$timestamp}}\",\n  \"start_date\": \"2026-12-20\",\n  \"deadline_date\": \"2026-12-01\"\n}",
+              "raw": "{\n  \"title\": \"Bad Dates {{$timestamp}}\",\n  \"start_date\": \"2027-05-20\",\n  \"deadline_date\": \"2027-05-01\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6687,7 +6770,7 @@
             "url": "{{base_url}}/projects/{{project_id}}/tasks/",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"{{task_title}}\",\n  \"start_date\": \"2026-12-01\",\n  \"deadline_date\": \"2026-12-20\"\n}",
+              "raw": "{\n  \"title\": \"{{task_title}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6726,7 +6809,7 @@
             "url": "{{base_url}}/projects/{{project_id}}/tasks/",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Unassigned TL Task {{$timestamp}}\",\n  \"start_date\": \"2026-12-01\",\n  \"deadline_date\": \"2026-12-20\"\n}",
+              "raw": "{\n  \"title\": \"Unassigned TL Task {{$timestamp}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6764,7 +6847,7 @@
             "url": "{{base_url}}/projects/{{project_id}}/tasks/",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Dev Task {{$timestamp}}\",\n  \"start_date\": \"2026-12-01\",\n  \"deadline_date\": \"2026-12-20\"\n}",
+              "raw": "{\n  \"title\": \"Dev Task {{$timestamp}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6957,6 +7040,94 @@
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "pm.test('has comments list', () => pm.expect(j.comments).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Task via Project Nested URL (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{manager_token}}"
+              }
+            ],
+            "url": "{{base_url}}/projects/{{project_id}}/tasks/{{task_id}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Task via Wrong Project Nested URL (404)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/projects/{{spare_project_id}}/tasks/{{task_id}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Task via Project Nested URL (PATCH 200)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{team_leader_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/projects/{{project_id}}/tasks/{{task_id}}/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Updated via nested project task url\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
                 ]
               }
             }
@@ -7200,7 +7371,7 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('status changed', () => pm.expect(j.status).to.eql('QA In Review'));"
+                  "pm.test('status changed', () => pm.expect(j.status && j.status.name).to.eql('QA In Review'));"
                 ]
               }
             }
@@ -7531,7 +7702,7 @@
             "url": "{{base_url}}/tasks/{{task_id}}/subtasks/",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"QA SubTask {{$timestamp}}\",\n  \"description\": \"Atomic subtask item\",\n  \"assigned_developer\": \"{{dev_id}}\",\n  \"deadline_date\": \"2026-12-18\"\n}",
+              "raw": "{\n  \"title\": \"QA SubTask {{$timestamp}}\",\n  \"description\": \"Atomic subtask item\",\n  \"assigned_developer\": \"{{dev_id}}\",\n  \"deadline_date\": \"2027-03-31\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7549,7 +7720,123 @@
                   "pm.test('Status is 201', () => pm.response.to.have.status(201));",
                   "if (pm.response.code === 201 && j.id !== undefined) { pm.collectionVariables.set('subtask_id', j.id); }",
                   "if (pm.response.code === 201 && j.title !== undefined) { pm.collectionVariables.set('subtask_title', j.title); }",
-                  "pm.test('default status is Pending', () => pm.expect(j.status).to.eql('Pending'));"
+                  "pm.test('default status is Pending', () => pm.expect(j.status && j.status.name).to.eql('Pending'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cannot Mark Task Completed While SubTask Pending (400)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{developer_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/tasks/{{task_id}}/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Completed\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('errors has status', () => pm.expect(j.errors || {}).to.have.property('status'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Manager Cannot Create SubTask On TL's Task (403)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{manager_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/tasks/{{task_id}}/subtasks/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Mgr On TL Task {{$timestamp}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create SubTask - Past Deadline Rejected (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{team_leader_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/tasks/{{task_id}}/subtasks/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Past SubTask {{$timestamp}}\",\n  \"assigned_developer\": \"{{dev_id}}\",\n  \"deadline_date\": \"2020-01-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('errors has deadline_date', () => pm.expect(j.errors || {}).to.have.property('deadline_date'));"
                 ]
               }
             }
@@ -7572,7 +7859,7 @@
             "url": "{{base_url}}/tasks/{{task_id}}/subtasks/",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Late SubTask {{$timestamp}}\",\n  \"assigned_developer\": \"{{dev_id}}\",\n  \"deadline_date\": \"2026-12-25\"\n}",
+              "raw": "{\n  \"title\": \"Late SubTask {{$timestamp}}\",\n  \"assigned_developer\": \"{{dev_id}}\",\n  \"deadline_date\": \"2027-09-01\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7976,6 +8263,94 @@
               }
             ],
             "url": "{{base_url}}/subtasks/{{subtask_id}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get SubTask via Task Nested URL (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{developer_token}}"
+              }
+            ],
+            "url": "{{base_url}}/tasks/{{task_id}}/subtasks/{{subtask_id}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get SubTask via Wrong Task Nested URL (404)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/tasks/{{dev2_task_id}}/subtasks/{{subtask_id}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update SubTask via Task Nested URL (PATCH 200)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{team_leader_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/tasks/{{task_id}}/subtasks/{{subtask_id}}/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Updated via nested task subtask url\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "event": [
             {
@@ -8745,6 +9120,128 @@
           ]
         },
         {
+          "name": "Dashboard Projects Overview - Admin (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/dashboard/projects-overview/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('has total_projects and by_manager', () => { pm.expect(j).to.have.property('total_projects'); pm.expect(j.by_manager).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dashboard Projects Overview - Filtered (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/dashboard/projects-overview/?project={{project_id}}&manager={{manager_id}}&team_leader={{tl_id}}&developer={{dev_id}}&task={{task_id}}&status=QA In Review&type=QA Web App"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('total_projects is 1', () => pm.expect(j.total_projects).to.eql(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dashboard Projects Overview - Manager Rejected (403)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{manager_token}}"
+              }
+            ],
+            "url": "{{base_url}}/dashboard/projects-overview/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dashboard Projects Overview - Developer Rejected (403)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{developer_token}}"
+              }
+            ],
+            "url": "{{base_url}}/dashboard/projects-overview/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dashboard Projects Overview - No Token (401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/dashboard/projects-overview/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Create Spare Task (saves spare_task_id)",
           "request": {
             "method": "POST",
@@ -8761,7 +9258,7 @@
             "url": "{{base_url}}/projects/{{project_id}}/tasks/",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"QA Spare Task {{$timestamp}}\",\n  \"start_date\": \"2026-12-01\",\n  \"deadline_date\": \"2026-12-20\",\n  \"assigned_to\": [\n    \"{{dev_id}}\"\n  ]\n}",
+              "raw": "{\n  \"title\": \"QA Spare Task {{$timestamp}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\",\n  \"assigned_to\": [\n    \"{{dev_id}}\"\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -9988,7 +10485,7 @@
             "url": "{{base_url}}/projects/{{project_id}}/tasks/",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"QA Task {{$timestamp}}\",\n  \"start_date\": \"2026-12-01\",\n  \"deadline_date\": \"2026-12-20\"\n}",
+              "raw": "{\n  \"title\": \"QA Task {{$timestamp}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -10260,7 +10757,7 @@
             "url": "{{base_url}}/projects/{{project_id}}/tasks/",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"QA Task {{$timestamp}}\",\n  \"start_date\": \"2026-12-01\",\n  \"deadline_date\": \"2026-12-20\"\n}",
+              "raw": "{\n  \"title\": \"QA Task {{$timestamp}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -10284,7 +10781,477 @@
       ]
     },
     {
-      "name": "11. Cleanup (optional)",
+      "name": "11. Bulk Update & Bulk Delete",
+      "item": [
+        {
+          "name": "Bulk Update - Same Data on Tasks (Admin, 200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bulk/update/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"ProjectTask\",\n  \"ids\": [\n    \"{{task_id}}\",\n    \"{{dev2_task_id}}\"\n  ],\n  \"data\": {\n    \"priority\": \"High\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('both tasks updated', () => pm.expect(j.updated_ids.length).to.eql(2));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bulk Update - Per-Item Data on SubTasks (Team Leader, 200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{team_leader_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bulk/update/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"SubTask\",\n  \"items\": [\n    {\n      \"id\": \"{{subtask_id}}\",\n      \"data\": {\n        \"description\": \"Bulk updated subtask description\"\n      }\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('subtask updated', () => pm.expect(j.updated_ids.map(Number)).to.include(Number(pm.collectionVariables.get('subtask_id'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bulk Update - Developer Status Only Allowed (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{developer_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bulk/update/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"SubTask\",\n  \"ids\": [\n    \"{{subtask_id}}\"\n  ],\n  \"data\": {\n    \"status\": \"In Progress\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('subtask updated', () => pm.expect(j.updated_ids.map(Number)).to.include(Number(pm.collectionVariables.get('subtask_id'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bulk Update - Developer Non-Status Field Rejected In Errors",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{developer_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bulk/update/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"SubTask\",\n  \"ids\": [\n    \"{{subtask_id}}\"\n  ],\n  \"data\": {\n    \"title\": \"Hacked Title\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('no updated_ids and has errors', () => { pm.expect(j.updated_ids.length).to.eql(0); pm.expect(j.errors.length).to.be.above(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bulk Update - Manager Own Project Allowed (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{manager_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bulk/update/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"Project\",\n  \"ids\": [\n    \"{{project_id}}\"\n  ],\n  \"data\": {\n    \"description\": \"Bulk manager description\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('project updated', () => pm.expect(j.updated_ids.map(Number)).to.include(Number(pm.collectionVariables.get('project_id'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bulk Update - Unsupported Model Rejected (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bulk/update/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"TaskComment\",\n  \"ids\": [\n    1\n  ],\n  \"data\": {\n    \"comment\": \"x\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bulk Update - Empty ids Rejected (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bulk/update/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"Project\",\n  \"ids\": [],\n  \"data\": {\n    \"description\": \"Bulk test\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create SubTask for Bulk Delete (saves bulk_subtask_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{team_leader_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/tasks/{{task_id}}/subtasks/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA Bulk Del SubTask {{$timestamp}}\",\n  \"assigned_developer\": \"{{dev_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201 && j.id !== undefined) { pm.collectionVariables.set('bulk_subtask_id', j.id); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bulk Delete - Developer Cannot Bulk Delete (errors)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{developer_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bulk/delete/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"SubTask\",\n  \"ids\": [\n    \"{{bulk_subtask_id}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('no deleted_ids and has errors', () => { pm.expect(j.deleted_ids.length).to.eql(0); pm.expect(j.errors.length).to.be.above(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bulk Delete - Soft Delete SubTask (Team Leader, 200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{team_leader_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bulk/delete/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"SubTask\",\n  \"ids\": [\n    \"{{bulk_subtask_id}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('subtask deleted', () => pm.expect(j.deleted_ids.map(Number)).to.include(Number(pm.collectionVariables.get('bulk_subtask_id'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bulk Delete - Manager Cannot Hard Delete (errors)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{manager_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bulk/delete/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"ProjectTask\",\n  \"ids\": [\n    \"{{mgr_task_id}}\"\n  ],\n  \"hard\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('no deleted_ids and has errors', () => { pm.expect(j.deleted_ids.length).to.eql(0); pm.expect(j.errors.length).to.be.above(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bulk Delete - Unsupported Model Rejected (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/bulk/delete/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"TaskComment\",\n  \"ids\": [\n    1\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "12. Cleanup (optional)",
       "item": [
         {
           "name": "Hard Delete Projects (Admin) - spare",

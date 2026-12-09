@@ -12,6 +12,17 @@ import re
 from django.core.exceptions import ValidationError as DjangoValidationError
 import difflib
 from .permissions import role_of
+from django.http import QueryDict
+
+
+def copy_data(data):
+    """File ke saath bhi safe copy."""
+    if hasattr(data, 'lists'):
+        new = QueryDict(mutable=True)
+        for key, values in data.lists():
+            new.setlist(key, list(values))
+        return new
+    return dict(data)
 
 def validate_password_complexity(value):
     if not re.search(r'[A-Z]', value):
@@ -41,6 +52,7 @@ def validate_letters_only(value, label, required=False):
         return value
     if not NAME_ONLY_PATTERN.fullmatch(value):
         raise serializers.ValidationError(f'{label} must contain only letters.')
+  
     return value
 
 def validate_general_text(value, label, min_len=2, max_len=255, required=False):
@@ -56,6 +68,16 @@ def validate_general_text(value, label, min_len=2, max_len=255, required=False):
         raise serializers.ValidationError(f'{label} cannot be more than {max_len} characters.')
     if not GENERAL_TEXT_PATTERN.fullmatch(value):
         raise serializers.ValidationError(f'{label} must contain at least one letter and only valid characters.')
+    return value
+
+def validate_description_text(value):
+    value = (value or '').strip()
+    if not value:
+        return value
+    if len(value) < 5 or len(value) > 2000:
+        raise serializers.ValidationError('Description must be between 5 and 2000 characters.')
+    if not any(ch.isalpha() for ch in value):
+        raise serializers.ValidationError('Description must contain at least one letter.')
     return value
 
 def validate_digits_only(value, label, exact_len=None, min_len=None, max_len=None, required=False):
@@ -170,6 +192,11 @@ class LookupField(serializers.SlugRelatedField):
                     f"No {LOOKUP_LABELS.get(self.category, 'value')} found with id {data} in this category.")
             return obj
 
+        if isinstance(data, float):
+            raise serializers.ValidationError(
+                f'{data} is not a valid id — decimal numbers are not allowed. '
+                f'Use a whole number id (for example 3) or the name as text (for example "In Progress").')
+
         if not isinstance(data, str):
             raise serializers.ValidationError('Value must be text, for example "In Progress".')
         name = ' '.join(data.split())
@@ -178,12 +205,12 @@ class LookupField(serializers.SlugRelatedField):
         obj = self.get_queryset().filter(name__iexact=name).first()
         if not obj:
             names = list(self.get_queryset().values_list('name', flat=True))
-            msg = f"'{name}' is not a valid {LOOKUP_LABELS.get(self.category, 'value')}."
             close = suggest_value(name, names)
+             
+            msg = f"'{name}' is not a valid {LOOKUP_LABELS.get(self.category, 'value')}."
             if close:
                 msg += f" Did you mean '{close}'?"
-            msg += (f" Available: {', '.join(names) or 'none'}. "
-                    f"An Admin can add a new one with POST /api/lookups/.")
+            msg += f" See all available options: GET /api/lookups/?category={self.category}"
             raise serializers.ValidationError(msg)
         return obj
 
@@ -370,8 +397,7 @@ class UserSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {'non_field_errors': ['Send a JSON object, for example {"email": "user@example.com"}.']})
         # 1. We create a copy of the request data so that we can modify it without affecting the original data
-        data = data.copy()
-
+        data = copy_data(data)
         # 2. Remove unnecessary spaces from the beginning and end of string fields using .strip()
         for key in data:
             if isinstance(data[key], str):
@@ -841,7 +867,7 @@ class ProjectSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
         return value
 
     def validate_description(self, value):
-        return validate_general_text(value, 'Description', min_len=5, max_len=2000)
+        return validate_description_text(value)
 
     def validate_date_of_completion(self, value):
         if value and not self.instance and value < timezone.localdate():
@@ -1121,7 +1147,7 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
         return value
 
     def validate_description(self, value):
-        return validate_general_text(value, 'Description', min_len=5, max_len=2000)
+        return validate_description_text(value)
 
     def validate_estimated_hours(self, value):
         if value is not None and value <= 0:
@@ -1245,7 +1271,7 @@ class SubTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
         return value
 
     def validate_description(self, value):
-        return validate_general_text(value, 'Description', min_len=5, max_len=2000)
+        return validate_description_text(value)
 
     def validate(self, attrs):
         task = self.context.get('task') or (self.instance.task if self.instance else None)

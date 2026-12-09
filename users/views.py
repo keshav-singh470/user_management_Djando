@@ -5,6 +5,7 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 import time
 from django.core.cache import cache
+from django.db import transaction
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework.pagination import PageNumberPagination
 from django.utils import timezone
@@ -23,23 +24,9 @@ from .exceptions import APIError
 from drf_spectacular.utils import extend_schema
 
 def fetch_active(model, pk, label, restore_hint=None):
-    if pk < 1:
-        raise APIError(
-            f'{label} id {pk} is not valid. IDs start from 1.',
-            status_code=404,
-            hint='Use the list endpoint to see valid ids.')
     obj = model.objects.filter(pk=pk).first()
-    if obj is None:
-        raise APIError(
-            f'{label} with id {pk} is not available. It was never created, or it was permanently deleted.',
-            status_code=404,
-            hint='Check the id. Use the list endpoint with ?all=true to see valid ids.')
-    if not obj.is_active:
-        when = getattr(obj, 'deleted_at', None)
-        msg = f'{label} {pk} is currently inactive (soft-deleted)' + (f' since {when:%d %b %Y, %H:%M}.' if when else '.')
-        hint = (f'Restore it with {restore_hint}.' if restore_hint
-                else 'It cannot be read or edited, and it has no restore option.')
-        raise APIError(msg, status_code=404, hint=hint)
+    if obj is None or not obj.is_active:
+        raise APIError(f'{label} not found.', status_code=404)
     return obj
 
 def fetch_visible(model, visible_qs, pk, label, restore_hint=None):
@@ -111,19 +98,24 @@ def query_choice(request, param, allowed):
     return value
 
 def query_lookup(request, param, category):
-    """?status= / ?type= ko lookup table se check karta hai, galat par suggestion deta hai."""
+    """?status= / ?type= ko ID (22) ya naam ('Mobile Development') dono se check karta hai."""
     value = request.query_params.get(param)
     if not value:
         return None
     value = value.strip()
-    if not LookupValue.objects.filter(category=category, name__iexact=value).exists():
-        names = list(LookupValue.objects.filter(category=category).values_list('name', flat=True))
-        close = suggest_value(value, names)
+    qs = LookupValue.objects.filter(category=category)
+    if value.isdigit():
+        obj = qs.filter(pk=int(value)).first()
+    else:
+        obj = qs.filter(name__iexact=value).first()
+    if not obj:
+        names = list(qs.values_list('name', flat=True))
+        close = None if value.isdigit() else suggest_value(value, names)
         msg = f"'{value}' is not a valid value for ?{param}."
         if close:
             msg += f" Did you mean '{close}'?"
-        raise APIError(msg, hint=f"Allowed values: {', '.join(names) or 'none'}.")
-    return value
+        raise APIError(msg, hint=f"Allowed values: {', '.join(names) or 'none'} (or a valid id).")
+    return obj.name
 
 def wants_deactivate(request):
     """ If you want to Soft_delete from PATCH method? ({"is_active": false})"""
@@ -207,9 +199,7 @@ class UserDetailView(APIView):
 
     def get_object(self, pk, allow_inactive=False):
         if not visible_users(self.request.user).filter(pk=pk).exists():
-            raise APIError(
-                f'User with id {pk} is not available. It was never created, or you do not have access to it.',
-                status_code=404)
+            raise APIError('User not found.', status_code=404)
         if allow_inactive:
             return User.objects.filter(pk=pk).first()
         return fetch_active(User, pk, 'User')
@@ -220,47 +210,60 @@ class UserDetailView(APIView):
             return Response({'error': 'User not found'}, status=status.HTTP_404_NOT_FOUND)
         return Response(UserSerializer(user).data)
 
+    @transaction.atomic
     def patch(self, request, pk):
         user = self.get_object(pk, allow_inactive=True)
-        if not user:
-            return Response({'error': 'User not found'}, status=status.HTTP_404_NOT_FOUND)
         check_can_manage_user(request, user)
-        data = request.data.copy()
-        if 'password' in data:
-            raise APIError(
-                'Password cannot be updated from this endpoint. ',status_code=400, )
-        raw_is_active = data.pop('is_active', None)
+        if 'password' in request.data:
+            raise APIError('Password cannot be updated here.')
 
-        if raw_is_active is not None:
-            is_active = _parse_bool(raw_is_active)
-            check_not_self(request, user, 'deactivate' if not is_active else 'activate')
-            if is_active is False:
-                if not user.is_active:
-                    raise APIError(f'User {user.email} is already inactive.', status_code=400)
-                user.status = 'Inactive'
+        current = user.is_active and user.status == 'Active'
+        wanted = None
+        if 'is_active' in request.data:
+            wanted = _parse_bool(request.data.get('is_active'))
+        if 'status' in request.data:
+            value = str(request.data.get('status')).strip().lower()
+            if value not in ('active', 'inactive'):
+                raise APIError('Status must be Active or Inactive.')
+            if wanted is not None and wanted != (value == 'active'):
+                raise APIError('status and is_active do not match.')
+            wanted = value == 'active'
+
+        data = copy_data(request.data)
+        data.pop('is_active', None)
+        data.pop('status', None)
+
+        if not current and wanted is not True:
+            if wanted is False:
+                raise APIError('User is already deleted.')
+            raise APIError('User not found.', status_code=404)
+
+        if wanted is not None and wanted == current:
+            if not data:
+                raise APIError('User is already active.')
+        elif wanted is not None:
+            check_not_self(request, user, 'activate' if wanted else 'deactivate')
+            if not wanted and data:
+                raise APIError('Please delete the user without making any other changes.')
+            user.is_active = wanted
+            user.status = 'Active' if wanted else 'Inactive'
+            if wanted:
+                user.deleted_at = None
+                user.deleted_by = None
+                user.restored_at = timezone.now()
+                user.restored_by = request.user
+            else:
                 user.deleted_at = timezone.now()
                 user.deleted_by = request.user
-                user.is_active = False
-            else:
-                if user.is_active:
-                    raise APIError(f'User {user.email} is already active.', status_code=400)
-                user.status = 'Active'
-                user.is_active = True
             user.save()
-
-            if not data:
-                action = 'deactivated' if is_active is False else 'activated'
-                return Response({
-                    'message': f'User {user.email} has been {action}.',
-                    'user': UserSerializer(user).data
-                })
+            if not wanted:
+                return Response({'message': 'User has been successfully deleted.'})
 
         if data:
             serializer = UserSerializer(user, data=data, partial=True)
             serializer.is_valid(raise_exception=True)
             check_profile_assignable(request, serializer.validated_data.get('profiles'))
             serializer.save(modified_by=request.user)
-            return Response(serializer.data)
 
         return Response(UserSerializer(user).data)
 
@@ -268,24 +271,22 @@ class UserDetailView(APIView):
         return self.patch(request, pk)
 
     def delete(self, request, pk):
-        user = self.get_object(pk)
-        if not user:
-            return Response({'error': 'User not found'}, status=status.HTTP_404_NOT_FOUND)
+        user = self.get_object(pk, allow_inactive=True)
         check_can_manage_user(request, user, 'delete')
         check_not_self(request, user, 'delete')
         if request.query_params.get('hard') == 'true':
             if role_of(request.user) not in HARD_DELETE_ROLES:
-                raise APIError('Only a Super Admin can permanently delete a user.', status_code=403,)
+                raise APIError('Only a Super Admin can permanently delete a user.', status_code=403)
             user.delete()
-            return Response({'message': 'User permanently deleted'}, status=status.HTTP_200_OK)
-
+            return Response({'message': 'User permanently deleted.'})
+        if not user.is_active or user.status != 'Active':
+            raise APIError('User is already deleted.')
         user.status = 'Inactive'
+        user.is_active = False
         user.deleted_at = timezone.now()
         user.deleted_by = request.user
-        user.is_active = False
         user.save()
-        return Response({'message': 'User has been deleted.',},
-                        status=status.HTTP_200_OK)
+        return Response({'message': 'User has been successfully deleted.'})
 
 
 class UserActivateView(APIView):
@@ -379,20 +380,17 @@ class LoginView(APIView):
         login_serializer.is_valid(raise_exception=True)
         email = login_serializer.validated_data['email'].lower().strip()
         password = login_serializer.validated_data['password']
-        check_login_lock(email)                                    # 429 while this email is locked
+        check_login_lock(email)
 
         user = get_active_user(email)
-        if not user:
+        if not user or not user.check_password(password):
             record_login_failure(email)
-            raise AuthenticationFailed('No active account found with this email.')
-        if not user.check_password(password):
-            record_login_failure(email)
-            raise AuthenticationFailed('Wrong password.')
+            raise AuthenticationFailed('Invalid email or password.')
 
-        cache.delete(f'login_fail:{email}')                        # correct login: reset the counter
+        cache.delete(f'login_fail:{email}')
         refresh = RefreshToken.for_user(user)
         user.last_login = timezone.now()
-        user.save(update_fields=['last_login'])     # record when the user last logged in
+        user.save(update_fields=['last_login'])
         return Response({
             'message': 'You have successfully logged in.',
             'access': str(refresh.access_token),
@@ -845,80 +843,77 @@ class ProjectListCreateView(APIView):
 class ProjectDetailView(APIView):
     """
     GET    /api/projects/<id>/ -> Retrieve single project
-    PATCH  /api/projects/<id>/ -> Partial update project
-    PUT    /api/projects/<id>/ -> Full update project
-    DELETE /api/projects/<id>/ -> Soft delete (is_active = False)
+    PATCH  /api/projects/<id>/ -> Update, delete or restore project
+    PUT    /api/projects/<id>/ -> Same as PATCH
+    DELETE /api/projects/<id>/ -> Soft delete
     DELETE /api/projects/<id>/?hard=true -> Permanent delete
     """
     permission_classes = [ProjectWritePermission]
 
     def get_object(self, pk, allow_inactive=False):
         if not visible_projects(self.request.user).filter(pk=pk).exists():
-            raise APIError(
-                f'Project with id {pk} is not available. It was never created, or you do not have access to it.',
-                status_code=404)
+            raise APIError('Project not found.', status_code=404)
         if allow_inactive:
-            return Project.objects.filter(pk=pk).first()
-        return fetch_active(Project, pk, 'Project', f'POST /api/projects/{pk}/restore/')
+            return Project.objects.get(pk=pk)
+        return fetch_active(Project, pk, 'Project')
 
     def get(self, request, pk):
         project = self.get_object(pk)
-        if not project:
-            return Response({'error': 'Project not found'}, status=status.HTTP_404_NOT_FOUND)
         return Response(ProjectSerializer(
-                            project, context={'request': request, 'include_attachments': True}
-                         ).data)
+            project, context={'request': request, 'include_attachments': True}).data)
+
+    def _soft_delete(self, request, project):
+        project.is_active = False
+        project.deleted_by = request.user
+        project.deleted_at = timezone.now()
+        project.save()
+        log_activity(request.user, 'deleted', f'Deleted project "{project.title}"', project=project)
+        return Response({'message': f'Project "{project.title}" has been successfully deleted.'})
 
     @extend_schema(request=ProjectSerializer, responses=ProjectSerializer)
+    @transaction.atomic
     def patch(self, request, pk):
         project = self.get_object(pk, allow_inactive=True)
         role = role_of(request.user)
-        if role == 'Manager':
-            allowed_fields = {'status', 'description', 'uploaded_files', 'remove_attachment_ids'}   # <-- add kiya
-            not_allowed = set(request.data.keys()) - allowed_fields
-            if not_allowed:
-                raise APIError(
-                    "As a Manager, you are only permitted to update a project's status or description.",
-                    status_code=403,
-                    hint=(f"The following field(s) are not editable by your role and were rejected: "
-                        f"{', '.join(sorted(not_allowed))}. You may only send: "
-                        f"{', '.join(sorted(allowed_fields))}.")
-                )
+        is_active = _parse_bool(request.data.get('is_active')) if 'is_active' in request.data else None
 
-            # naya: Manager sirf wahi attachments hata sakta hai jo usne khud upload ki thi
+        # Deleted project par sirf restore allowed hai
+        if not project.is_active and is_active is not True:
+            if is_active is False:
+                raise APIError('Project is already deleted.')
+            raise APIError('Project not found.', status_code=404)
+
+        if role == 'Manager':
+            allowed_fields = {'status', 'description', 'uploaded_files', 'remove_attachment_ids'}
+            if set(request.data.keys()) - allowed_fields:
+                raise APIError('You can only update the project status, description and attachments.',
+                               status_code=403)
             remove_ids = request.data.get('remove_attachment_ids')
             if remove_ids:
                 others = project.attachments.filter(id__in=remove_ids).exclude(uploaded_by=request.user)
                 if others.exists():
-                    raise APIError(
-                        "You can only remove attachments that you uploaded yourself.",
-                        status_code=403,
-                        hint=f"Attachment id(s) {list(others.values_list('id', flat=True))} were uploaded by someone else."
-                    )
-               
-        data = request.data.copy()
-        raw_is_active = data.pop('is_active', None)
+                    raise APIError('You can only remove attachments that you uploaded.', status_code=403)
 
-        if raw_is_active is not None:
+        data = copy_data(request.data)
+        data.pop('is_active', None)
+
+        if is_active is not None:
             if role not in ('Super Admin', 'Admin'):
-                raise APIError('Only a Super Admin or Admin can delete or restore a project.', status_code=403,
-                            hint='Managers cannot change is_active.')
-            is_active = _parse_bool(raw_is_active)
+                raise APIError('Only a Super Admin or Admin can delete or restore a project.',
+                               status_code=403)
             if is_active is False:
-                if not project.is_active:
-                    raise APIError('Project is already inactive.', status_code=400)
-                project.is_active = False
-                project.deleted_by = request.user
-                project.deleted_at = timezone.now()
-                log_activity(request.user, 'deleted', f'Deleted project "{project.title}"', project=project)
-            else:
-                if project.is_active:
-                    raise APIError('Project is already active.', status_code=400)
-                project.is_active = True
-                project.restored_by = request.user
-                project.restored_at = timezone.now()
-                log_activity(request.user, 'restored', f'Restored project "{project.title}"', project=project)
+                if data:
+                    raise APIError('Please delete the project without making any other changes.')
+                return self._soft_delete(request, project)
+            if project.is_active:
+                raise APIError('Project is already active.')
+            project.is_active = True
+            project.deleted_at = None
+            project.deleted_by = None
+            project.restored_at = timezone.now()
+            project.restored_by = request.user
             project.save()
+            log_activity(request.user, 'restored', f'Restored project "{project.title}"', project=project)
 
         if data:
             before = project_snapshot(project)
@@ -926,35 +921,30 @@ class ProjectDetailView(APIView):
             serializer.is_valid(raise_exception=True)
             new_manager = serializer.validated_data.get('assigned_manager', project.assigned_manager)
             if new_manager != project.assigned_manager and role not in ('Super Admin', 'Admin'):
-                raise APIError('Only a Super Admin or Admin can change the manager of a project.', status_code=403,)
+                raise APIError('Only a Super Admin or Admin can change the manager of a project.',
+                               status_code=403)
             project = serializer.save(modified_by=request.user)
             changes = describe_changes(before, project_snapshot(project))
             if changes:
-                log_activity(request.user, 'updated', f'Updated project "{project.title}": ' + '; '.join(changes),
-                            project=project)
+                log_activity(request.user, 'updated',
+                             f'Updated project "{project.title}": ' + '; '.join(changes), project=project)
 
-        return Response(ProjectSerializer(project, context={'request': request, 'include_attachments': True}).data)
+        return Response(ProjectSerializer(
+            project, context={'request': request, 'include_attachments': True}).data)
 
     def put(self, request, pk):
         return self.patch(request, pk)
 
     def delete(self, request, pk):
-        project = self.get_object(pk)
-
+        project = self.get_object(pk, allow_inactive=True)
         if request.query_params.get('hard') == 'true':
             if role_of(request.user) not in HARD_DELETE_ROLES:
-                raise APIError('Only a Super Admin can permanently delete a project.', status_code=403,
-                               hint='Use DELETE without ?hard=true to soft-delete it.')
+                raise APIError('Only a Super Admin can permanently delete a project.', status_code=403)
             project.delete()
-            return Response({'message': 'Project permanently deleted'}, status=status.HTTP_200_OK)
-
-        project.is_active = False
-        project.deleted_by = request.user
-        project.deleted_at = timezone.now()
-        project.save()
-        log_activity(request.user, 'deleted', f'Deleted project "{project.title}"', project=project)
-        return Response({'message': 'Project has been deleted.',},
-                        status=status.HTTP_200_OK)
+            return Response({'message': 'Project permanently deleted.'})
+        if not project.is_active:
+            raise APIError('Project is already deleted.')
+        return self._soft_delete(request, project)
 
 
 # ==========================================
@@ -1118,9 +1108,7 @@ class ProjectTaskDetailView(APIView):
 
     def get_object(self, pk, project_id=None, allow_inactive=False):
         if not visible_tasks(self.request.user).filter(pk=pk).exists():
-            raise APIError(
-                f'Task with id {pk} is not available. It was never created, or you do not have access to it.',
-                status_code=404)
+            raise APIError('User not found.', status_code=404)
         if allow_inactive:
             task = ProjectTask.objects.filter(pk=pk).first()
         else:
@@ -1137,44 +1125,48 @@ class ProjectTaskDetailView(APIView):
             raise APIError('Task not found.', status_code=404)
         return Response(ProjectTaskSerializer(task, context={'request': request, 'include_comments': True}).data)
 
+    @transaction.atomic
     def patch(self, request, pk, project_id=None):
         task = self.get_object(pk, project_id, allow_inactive=True)
-        if not task:
-            raise APIError('Task not found.', status_code=404)
-
-        is_assignee = task.developer_assignments.filter(developer_id=request.user.id, is_active=True).exists() 
+        is_assignee = task.developer_assignments.filter(developer_id=request.user.id, is_active=True).exists()
         is_manager = can_modify_task(request.user, task)
         if not (is_assignee or is_manager):
-            raise APIError('You are not allowed to update this task.', status_code=403,
-                        hint='Only the assigned user, a Super Admin, Admin, Manager, or the Team Leader who created it can update it.')
+            raise APIError('You are not allowed to update this task.', status_code=403)
 
+        is_active = _parse_bool(request.data.get('is_active')) if 'is_active' in request.data else None
         data = request.data.copy()
-        raw_is_active = data.pop('is_active', None)
+        data.pop('is_active', None)
 
-        if not is_manager and set(data.keys()) - {'status'}:
-            raise APIError('You can only update the status of your task.', status_code=403,
-                        hint='Send only {"status": "..."}.')
-
-        if raw_is_active is not None:
-            if not is_manager:
-                raise APIError('Only a Super Admin, Admin, Manager or the Team Leader who created it can delete/restore this task.',
-                            status_code=403)
-            is_active = _parse_bool(raw_is_active)
+        if not task.project.is_active:
+            raise APIError('Project not found. It may have been deleted.', status_code=404)
+        if not task.is_active and is_active is not True:
             if is_active is False:
-                if not task.is_active:
-                    raise APIError('Task is already inactive.', status_code=400)
-                task.is_active = False
-                task.deleted_at = timezone.now()
-                task.deleted_by = request.user
-                task.modified_by = request.user
-                log_activity(request.user, 'deleted', f'Deleted task "{task.title}"', project=task.project, task=task)
-            else:
-                if task.is_active:
-                    raise APIError('Task is already active.', status_code=400)
-                task.is_active = True
-                task.modified_by = request.user
-                log_activity(request.user, 'restored', f'Restored task "{task.title}"', project=task.project, task=task)
+                raise APIError('Task is already deleted.')
+            raise APIError('Task not found.', status_code=404)
+        if not is_manager and (is_active is not None or set(data.keys()) - {'status'}):
+            raise APIError('You can only update the status of your task.', status_code=403)
+
+        if is_active is False:
+            if data:
+                raise APIError('Please delete the task without making any other changes.')
+            task.is_active = False
+            task.deleted_at = timezone.now()
+            task.deleted_by = request.user
             task.save()
+            log_activity(request.user, 'deleted', f'Deleted task "{task.title}"', project=task.project, task=task)
+            return Response({'message': 'Task has been successfully deleted.'})
+
+        if is_active is True:
+            if task.is_active:
+                raise APIError('Task is already active.')
+            if ProjectTask.objects.filter(project=task.project, title__iexact=task.title, is_active=True).exists():
+                raise APIError('A task with this title already exists in this project.')
+            task.is_active = True
+            task.deleted_at = None
+            task.deleted_by = None
+            task.modified_by = request.user
+            task.save()
+            log_activity(request.user, 'restored', f'Restored task "{task.title}"', project=task.project, task=task)
 
         if data:
             before = task_snapshot(task)
@@ -1184,7 +1176,7 @@ class ProjectTaskDetailView(APIView):
             changes = describe_changes(before, task_snapshot(task))
             if changes:
                 log_activity(request.user, 'updated', f'Updated task "{task.title}": ' + '; '.join(changes),
-                            project=task.project, task=task)
+                             project=task.project, task=task)
 
         return Response(ProjectTaskSerializer(task, context={'request': request, 'include_comments': True}).data)
 
@@ -1192,26 +1184,22 @@ class ProjectTaskDetailView(APIView):
         return self.patch(request, pk, project_id)
 
     def delete(self, request, pk, project_id=None):
-        task = self.get_object(pk, project_id)
-        if not task:
-            raise APIError('Task not found.', status_code=404)
+        task = self.get_object(pk, project_id, allow_inactive=True)
         if not can_modify_task(request.user, task):
-            raise APIError('You are not allowed to delete this task.', status_code=403,)
-
+            raise APIError('You are not allowed to delete this task.', status_code=403)
         if request.query_params.get('hard') == 'true':
             if role_of(request.user) not in HARD_DELETE_ROLES:
-                raise APIError('Only a Super Admin can permanently delete a task.', status_code=403,)
+                raise APIError('Only a Super Admin can permanently delete a task.', status_code=403)
             task.delete()
-            return Response({'message': 'Task permanently deleted'}, status=status.HTTP_200_OK)
-
+            return Response({'message': 'Task permanently deleted.'})
+        if not task.is_active:
+            raise APIError('Task is already deleted.')
         task.is_active = False
         task.deleted_at = timezone.now()
         task.deleted_by = request.user
-        task.modified_by = request.user
         task.save()
         log_activity(request.user, 'deleted', f'Deleted task "{task.title}"', project=task.project, task=task)
-        return Response({'message': 'Task has been deleted.',},
-                        status=status.HTTP_200_OK)
+        return Response({'message': 'Task has been successfully deleted.'})
 
 class ProjectTaskActivateView(APIView):
     """PUT /api/tasks/<id>/activate/ -> Soft-deleted task ko wapas active karna (Manager / Team Leader only)"""
@@ -1613,6 +1601,48 @@ class ProjectTeamLeaderView(APIView):
             response['errors'] = errors
         return Response(response)
 
+    @transaction.atomic
+    def put(self, request, pk, user_id=None):
+        project = self.get_project(request, pk)
+        old = project.team_leader_assignments.filter(
+            team_leader_id=user_id, is_active=True).select_related('team_leader').first()
+        if old is None:
+            raise APIError('This Team Leader is not assigned to the project.', status_code=404)
+        if not request.data.get('team_leader'):
+            raise APIError('New Team Leader is required.')
+
+        serializer = TeamLeaderAssignSerializer(data={'team_leaders': [request.data.get('team_leader')]})
+        serializer.is_valid(raise_exception=True)
+        old_leader = old.team_leader
+        new_leader = serializer.validated_data['team_leaders'][0]
+        if new_leader == old_leader:
+            raise APIError('Please choose a different Team Leader.')
+
+        old.is_active = False
+        old.deleted_at = timezone.now()
+        old.deleted_by = request.user
+        old.modified_by = request.user
+        old.save()
+        if not project.team_leader_assignments.filter(team_leader=new_leader, is_active=True).exists():
+            ProjectTeamLeaderAssignment.objects.create(
+                project=project, team_leader=new_leader, created_by=request.user)
+
+        moved = ProjectTask.objects.filter(project=project, created_by=old_leader).update(
+            created_by=new_leader, modified_by=request.user, modified_at=timezone.now())
+        project.modified_by = request.user
+        project.save()
+        log_activity(request.user, 'updated',
+                     f"Team Leader changed from {_person(old_leader)['name']} to "
+                     f"{_person(new_leader)['name']}. {moved} task(s) transferred.", project=project)
+        return Response({
+            'message': 'Team Leader changed successfully.',
+            'old_team_leader': _person(old_leader),
+            'new_team_leader': _person(new_leader),
+            'tasks_transferred': moved,
+            'modified_by': _person(request.user),
+            'modified_at': project.modified_at,
+        })
+
     def delete(self, request, pk, user_id):
         project = self.get_project(request, pk)
         assignment = project.team_leader_assignments.filter(team_leader_id=user_id, is_active=True).select_related('team_leader').first()
@@ -1788,8 +1818,7 @@ class SubTaskDetailView(APIView):
 
     def get_object(self, pk, task_id=None, allow_inactive=False):
         if not visible_subtasks(self.request.user).filter(pk=pk).exists():
-            raise APIError(f'SubTask with id {pk} is not available. It was never created, or you do not have access to it.',
-                           status_code=404)
+            raise APIError('User not found.', status_code=404)
         subtask = SubTask.objects.filter(pk=pk).first() if allow_inactive else fetch_active(SubTask, pk, 'SubTask')
         # naya: agar URL mein task_id diya hai, to check karo ye SubTask usi Task ka hai ya nahi
         if task_id and subtask.task_id != task_id:
@@ -1800,6 +1829,7 @@ class SubTaskDetailView(APIView):
     def get(self, request, pk, task_id=None):
         return Response(SubTaskSerializer(self.get_object(pk, task_id)).data)
 
+    @transaction.atomic
     def patch(self, request, pk, task_id=None):
         subtask = self.get_object(pk, task_id, allow_inactive=True)
         is_assignee = subtask.assigned_developer_id == request.user.id
@@ -1807,28 +1837,66 @@ class SubTaskDetailView(APIView):
         if not (is_assignee or is_manager):
             raise APIError('You are not allowed to update this sub-task.', status_code=403)
 
+        is_active = _parse_bool(request.data.get('is_active')) if 'is_active' in request.data else None
         data = request.data.copy()
-        if not is_manager and set(data.keys()) - {'status'}:
-            raise APIError('You can only update the status of your sub-task.', status_code=403,
-                        hint='Send only {"status": "..."}.')
+        data.pop('is_active', None)
 
-        serializer = SubTaskSerializer(subtask, data=data, partial=True, context={'task': subtask.task})
-        serializer.is_valid(raise_exception=True)
-        subtask = serializer.save(modified_by=request.user)
+        if not subtask.task.is_active or not subtask.task.project.is_active:
+            raise APIError('Task not found. It may have been deleted.', status_code=404)
+        if not subtask.is_active and is_active is not True:
+            if is_active is False:
+                raise APIError('SubTask is already deleted.')
+            raise APIError('SubTask not found.', status_code=404)
+        if not is_manager and (is_active is not None or set(data.keys()) - {'status'}):
+            raise APIError('You can only update the status of your sub-task.', status_code=403)
+
+        if is_active is False:
+            if data:
+                raise APIError('Please delete the sub-task without making any other changes.')
+            subtask.is_active = False
+            subtask.deleted_at = timezone.now()
+            subtask.deleted_by = request.user
+            subtask.save()
+            log_activity(request.user, 'deleted', f'Deleted sub-task "{subtask.title}"',
+                         project=subtask.task.project, task=subtask.task)
+            return Response({'message': 'SubTask has been successfully deleted.'})
+
+        if is_active is True:
+            if subtask.is_active:
+                raise APIError('SubTask is already active.')
+            if SubTask.objects.filter(task=subtask.task, title__iexact=subtask.title, is_active=True).exists():
+                raise APIError('A sub-task with this title already exists in this task.')
+            subtask.is_active = True
+            subtask.deleted_at = None
+            subtask.deleted_by = None
+            subtask.modified_by = request.user
+            subtask.save()
+            log_activity(request.user, 'restored', f'Restored sub-task "{subtask.title}"',
+                         project=subtask.task.project, task=subtask.task)
+
+        if data:
+            serializer = SubTaskSerializer(subtask, data=data, partial=True, context={'task': subtask.task})
+            serializer.is_valid(raise_exception=True)
+            subtask = serializer.save(modified_by=request.user)
+
         return Response(SubTaskSerializer(subtask).data)
-
+    
+    def put(self, request, pk, task_id=None):
+        return self.patch(request, pk, task_id)
+    
     def delete(self, request, pk, task_id=None):
-        subtask = self.get_object(pk, task_id)
+        subtask = self.get_object(pk, task_id, allow_inactive=True)
         if not can_modify_subtask(request.user, subtask):
             raise APIError('You are not allowed to delete this sub-task.', status_code=403)
+        if not subtask.is_active:
+            raise APIError('SubTask is already deleted.')
         subtask.is_active = False
         subtask.deleted_at = timezone.now()
         subtask.deleted_by = request.user
         subtask.save()
         log_activity(request.user, 'deleted', f'Deleted sub-task "{subtask.title}"',
-                    project=subtask.task.project, task=subtask.task)
-        return Response({'message': 'SubTask has been deleted.'})
-
+                     project=subtask.task.project, task=subtask.task)
+        return Response({'message': 'SubTask has been successfully deleted.'})
 
 class SubTaskListView(APIView):
     """
@@ -2254,7 +2322,7 @@ BULK_SERIALIZERS = {
     'SubTask': SubTaskSerializer,
 }
 HARD_DELETE_ONLY_MODELS = ('Profile', 'LookupValue')   # ye hamesha hard delete hote hain (no soft-delete fields)
-MANAGER_PROJECT_FIELDS = {'status', 'description', 'uploaded_files', 'remove_attachment_ids', 'assigned_manager'}
+MANAGER_PROJECT_FIELDS = {'status', 'description'}
 
 
 DEVELOPER_TASK_FIELDS = {'status'}   # Developer sirf apne task/subtask ka status hi bulk mein update kar sakta hai
@@ -2304,80 +2372,131 @@ def bulk_permission_scope(user, model_name, instance):
         return None
 
     return None
+def log_bulk(user, action, model_name, obj_id, instance=None, fields=()):
+    project = task = None
+    if instance is not None:
+        if model_name == 'Project':
+            project = instance
+        elif model_name == 'ProjectTask':
+            project, task = instance.project, instance
+        elif model_name == 'SubTask':
+            project, task = instance.task.project, instance.task
+    text = f'Bulk {action} {model_name} (id {obj_id})'
+    if fields:
+        text += f": {', '.join(fields)}"
+    log_activity(user, action, text, project=project, task=task)
 
+BULK_BLOCKED_FIELDS = {
+    'User': {'email', 'username', 'password'},
+    'Project': {'title'},
+    'ProjectTask': {'title'},
+    'SubTask': {'title'},
+}
+
+def is_deleted(instance):
+    if not getattr(instance, 'is_active', True):
+        return True
+    if isinstance(instance, ProjectTask):
+        return not instance.project.is_active
+    if isinstance(instance, SubTask):
+        return not instance.task.is_active or not instance.task.project.is_active
+    return False
 
 class BulkUpdateView(APIView):
     """
     POST /api/bulk/update/
-
-    Do tarike se bhej sakte ho:
-
-    1) Sabko SAME value se update karna:
-       {"model": "User", "ids": [27, 28, 29], "data": {"status": "Inactive"}}
-
-    2) Har ID ko ALAG-ALAG value se update karna:
-       {"model": "User", "items": [
-           {"id": 27, "data": {"first_name": "Rahul", "last_name": "Sharma", "mobile": "9876543210"}},
-           {"id": 28, "data": {"mobile": "9876543211"}}
-       ]}
+    Same data:  {"model": "Project", "ids": [1, 2], "data": {"status": "Completed"}}
+    Alag data:  {"model": "User", "items": [{"id": 27, "data": {"phone": "9876543210"}}]}
     """
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
         model_name = request.data.get('model')
         if model_name not in BULK_MODELS_MAP:
-            raise APIError(f"'{model_name}' is not a supported model.", status_code=400,
-                           hint=f"Supported models: {', '.join(BULK_MODELS_MAP)}.")
+            raise APIError(f"'{model_name}' is not a supported model.")
 
-        # naya: 'items' bheja hai to har ID ki apni alag data hogi
         items = request.data.get('items')
         if items is not None:
             if not isinstance(items, list) or not items:
-                raise APIError("items must be a non-empty list of {id, data} objects.", status_code=400)
+                raise APIError('items must be a non-empty list.')
             pairs = []
             for entry in items:
-                if not isinstance(entry, dict) or 'id' not in entry or 'data' not in entry:
-                    raise APIError("Each item must look like {'id': <id>, 'data': {...}}.", status_code=400)
-                if not isinstance(entry['data'], dict) or not entry['data']:
-                    raise APIError(f"item id {entry.get('id')}: data must be a non-empty object.", status_code=400)
+                if (not isinstance(entry, dict) or 'id' not in entry
+                        or not isinstance(entry.get('data'), dict) or not entry['data']):
+                    raise APIError('Each item must have an id and data.')
                 pairs.append((entry['id'], entry['data']))
         else:
-            # purana tareeka: sabko same 'data' se update karna
             ids = request.data.get('ids')
             data = request.data.get('data')
             if not isinstance(ids, list) or not ids:
-                raise APIError("ids must be a non-empty list, for example [1, 2, 3].", status_code=400)
+                raise APIError('ids must be a non-empty list.')
             if not isinstance(data, dict) or not data:
-                raise APIError("data must be a non-empty object of fields to update.", status_code=400)
+                raise APIError('data must be a non-empty object.')
             pairs = [(obj_id, data) for obj_id in ids]
 
         model = BULK_MODELS_MAP[model_name]
         serializer_class = BULK_SERIALIZERS[model_name]
+        role = role_of(request.user)
         updated, errors = [], []
 
         for obj_id, item_data in pairs:
-            instance = model.objects.filter(pk=obj_id).first()
+            instance = model.objects.filter(pk=obj_id).first() if str(obj_id).isdigit() else None
             if not instance:
-                errors.append({'id': obj_id, 'error': f'{model_name} with id {obj_id} does not exist.'})
+                errors.append({'id': obj_id, 'error': f'{model_name} not found.'})
                 continue
 
             scope = bulk_permission_scope(request.user, model_name, instance)
             if scope is None:
                 errors.append({'id': obj_id, 'error': "You don't have permission to update this record."})
                 continue
-            if scope != 'all':
-                not_allowed = set(item_data.keys()) - scope
-                if not_allowed:
-                    errors.append({'id': obj_id,
-                                   'error': f"You can only update: {', '.join(sorted(scope))}. "
-                                            f"Not allowed: {', '.join(sorted(not_allowed))}."})
-                    continue
+
+            # Deleted record update nahi hoga
+            if not getattr(instance, 'is_active', True):
+                errors.append({'id': obj_id, 'error': f'{model_name} not found. It may have been deleted.'})
+                continue
+
+            # Default Profile / status change nahi hoga
+            if getattr(instance, 'is_default', False):
+                errors.append({'id': obj_id, 'error': 'Default records cannot be updated.'})
+                continue
+
+            if 'is_active' in item_data:
+                errors.append({'id': obj_id, 'error': 'is_active cannot be changed using bulk update.'})
+                continue
+
+            if is_deleted(instance):
+                errors.append({'id': obj_id, 'error': f'{model_name} is not available. It has been deleted.'})
+                continue
+
+            blocked = set(item_data) & BULK_BLOCKED_FIELDS.get(model_name, set())
+            if blocked:
+                errors.append({'id': obj_id,
+                               'error': f"You cannot change {', '.join(sorted(blocked))} using bulk update."})
+                continue
+
+            if scope != 'all' and set(item_data.keys()) - scope:
+                errors.append({'id': obj_id, 'error': f"You can only update: {', '.join(sorted(scope))}."})
+                continue
 
             serializer = serializer_class(instance, data=item_data, partial=True, context={'request': request})
             if not serializer.is_valid():
                 errors.append({'id': obj_id, 'error': serializer.errors})
                 continue
-            serializer.save(modified_by=request.user)
+
+            extra = {'modified_by': request.user}
+            if model_name == 'User':
+                # Admin bulk se kisi ko Super Admin na bana sake
+                new_profile = serializer.validated_data.get('profiles')
+                allowed = PROTECTED_PROFILES.get(new_profile.name) if new_profile else None
+                if allowed and role not in allowed:
+                    errors.append({'id': obj_id, 'error': "You don't have permission to assign this profile."})
+                    continue
+                # status Inactive = user soft delete
+                if serializer.validated_data.get('status') == 'Inactive':
+                    extra.update(is_active=False, deleted_at=timezone.now(), deleted_by=request.user)
+
+            serializer.save(**extra)
+            log_bulk(request.user, 'updated', model_name, obj_id, instance, item_data.keys())
             updated.append(obj_id)
 
         return Response({
@@ -2397,25 +2516,23 @@ class BulkDeleteView(APIView):
     def post(self, request):
         model_name = request.data.get('model')
         ids = request.data.get('ids')
-        hard = request.data.get('hard', False)
+        hard = _parse_bool(request.data.get('hard', False), 'hard')
 
         if model_name not in BULK_MODELS_MAP:
-            raise APIError(f"'{model_name}' is not a supported model.", status_code=400,
-                           hint=f"Supported models: {', '.join(BULK_MODELS_MAP)}.")
+            raise APIError(f"'{model_name}' is not a supported model.")
         if not isinstance(ids, list) or not ids:
-            raise APIError("ids must be a non-empty list, for example [1, 2, 3].", status_code=400)
+            raise APIError('ids must be a non-empty list, for example [1, 2, 3].')
 
         model = BULK_MODELS_MAP[model_name]
         deleted, errors = [], []
 
         for obj_id in ids:
-            instance = model.objects.filter(pk=obj_id).first()
+            instance = model.objects.filter(pk=obj_id).first() if str(obj_id).isdigit() else None
             if not instance:
-                errors.append({'id': obj_id, 'error': f'{model_name} with id {obj_id} does not exist.'})
+                errors.append({'id': obj_id, 'error': f'{model_name} not found.'})
                 continue
 
-            scope = bulk_permission_scope(request.user, model_name, instance)
-            if scope != 'all':      # None ya partial scope — dono case mein delete allowed nahi
+            if bulk_permission_scope(request.user, model_name, instance) != 'all':
                 errors.append({'id': obj_id, 'error': "You don't have permission to delete this record."})
                 continue
 
@@ -2423,12 +2540,27 @@ class BulkDeleteView(APIView):
                 if hard and role_of(request.user) not in HARD_DELETE_ROLES:
                     errors.append({'id': obj_id, 'error': 'Only a Super Admin can permanently delete this record.'})
                     continue
-                instance.delete()
+                if model_name in HARD_DELETE_ONLY_MODELS and instance.is_default:
+                    errors.append({'id': obj_id, 'error': 'Default records cannot be deleted.'})
+                    continue
+                try:
+                    instance.delete()
+                except ProtectedError:
+                    errors.append({'id': obj_id, 'error': 'This record is in use, so it cannot be deleted.'})
+                    continue
             else:
+                if is_deleted(instance):
+                    errors.append({'id': obj_id, 'error': f'{model_name} is not available. It is already deleted.'})
+                    continue
                 instance.is_active = False
                 instance.deleted_at = timezone.now()
                 instance.deleted_by = request.user
+                if model_name == 'User':
+                    instance.status = 'Inactive'
                 instance.save()
+
+            permanent = hard or model_name in HARD_DELETE_ONLY_MODELS
+            log_bulk(request.user, 'deleted', model_name, obj_id, None if permanent else instance)
             deleted.append(obj_id)
 
         return Response({
