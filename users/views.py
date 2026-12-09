@@ -1601,47 +1601,47 @@ class ProjectTeamLeaderView(APIView):
             response['errors'] = errors
         return Response(response)
 
-    @transaction.atomic
-    def put(self, request, pk, user_id=None):
-        project = self.get_project(request, pk)
-        old = project.team_leader_assignments.filter(
-            team_leader_id=user_id, is_active=True).select_related('team_leader').first()
-        if old is None:
-            raise APIError('This Team Leader is not assigned to the project.', status_code=404)
-        if not request.data.get('team_leader'):
-            raise APIError('New Team Leader is required.')
+    # @transaction.atomic
+    # def put(self, request, pk, user_id=None):
+    #     project = self.get_project(request, pk)
+    #     old = project.team_leader_assignments.filter(
+    #         team_leader_id=user_id, is_active=True).select_related('team_leader').first()
+    #     if old is None:
+    #         raise APIError('This Team Leader is not assigned to the project.', status_code=404)
+    #     if not request.data.get('team_leader'):
+    #         raise APIError('New Team Leader is required.')
 
-        serializer = TeamLeaderAssignSerializer(data={'team_leaders': [request.data.get('team_leader')]})
-        serializer.is_valid(raise_exception=True)
-        old_leader = old.team_leader
-        new_leader = serializer.validated_data['team_leaders'][0]
-        if new_leader == old_leader:
-            raise APIError('Please choose a different Team Leader.')
+    #     serializer = TeamLeaderAssignSerializer(data={'team_leaders': [request.data.get('team_leader')]})
+    #     serializer.is_valid(raise_exception=True)
+    #     old_leader = old.team_leader
+    #     new_leader = serializer.validated_data['team_leaders'][0]
+    #     if new_leader == old_leader:
+    #         raise APIError('Please choose a different Team Leader.')
 
-        old.is_active = False
-        old.deleted_at = timezone.now()
-        old.deleted_by = request.user
-        old.modified_by = request.user
-        old.save()
-        if not project.team_leader_assignments.filter(team_leader=new_leader, is_active=True).exists():
-            ProjectTeamLeaderAssignment.objects.create(
-                project=project, team_leader=new_leader, created_by=request.user)
+    #     old.is_active = False
+    #     old.deleted_at = timezone.now()
+    #     old.deleted_by = request.user
+    #     old.modified_by = request.user
+    #     old.save()
+    #     if not project.team_leader_assignments.filter(team_leader=new_leader, is_active=True).exists():
+    #         ProjectTeamLeaderAssignment.objects.create(
+    #             project=project, team_leader=new_leader, created_by=request.user)
 
-        moved = ProjectTask.objects.filter(project=project, created_by=old_leader).update(
-            created_by=new_leader, modified_by=request.user, modified_at=timezone.now())
-        project.modified_by = request.user
-        project.save()
-        log_activity(request.user, 'updated',
-                     f"Team Leader changed from {_person(old_leader)['name']} to "
-                     f"{_person(new_leader)['name']}. {moved} task(s) transferred.", project=project)
-        return Response({
-            'message': 'Team Leader changed successfully.',
-            'old_team_leader': _person(old_leader),
-            'new_team_leader': _person(new_leader),
-            'tasks_transferred': moved,
-            'modified_by': _person(request.user),
-            'modified_at': project.modified_at,
-        })
+    #     moved = ProjectTask.objects.filter(project=project, created_by=old_leader).update(
+    #         created_by=new_leader, modified_by=request.user, modified_at=timezone.now())
+    #     project.modified_by = request.user
+    #     project.save()
+    #     log_activity(request.user, 'updated',
+    #                  f"Team Leader changed from {_person(old_leader)['name']} to "
+    #                  f"{_person(new_leader)['name']}. {moved} task(s) transferred.", project=project)
+    #     return Response({
+    #         'message': 'Team Leader changed successfully.',
+    #         'old_team_leader': _person(old_leader),
+    #         'new_team_leader': _person(new_leader),
+    #         'tasks_transferred': moved,
+    #         'modified_by': _person(request.user),
+    #         'modified_at': project.modified_at,
+    #     })
 
     def delete(self, request, pk, user_id):
         project = self.get_project(request, pk)
@@ -2437,7 +2437,7 @@ class BulkUpdateView(APIView):
         model = BULK_MODELS_MAP[model_name]
         serializer_class = BULK_SERIALIZERS[model_name]
         role = role_of(request.user)
-        updated, errors = [], []
+        updated, unchanged, errors = [], [], []
 
         for obj_id, item_data in pairs:
             instance = model.objects.filter(pk=obj_id).first() if str(obj_id).isdigit() else None
@@ -2450,10 +2450,7 @@ class BulkUpdateView(APIView):
                 errors.append({'id': obj_id, 'error': "You don't have permission to update this record."})
                 continue
 
-            # Deleted record update nahi hoga
-            if not getattr(instance, 'is_active', True):
-                errors.append({'id': obj_id, 'error': f'{model_name} not found. It may have been deleted.'})
-                continue
+             
 
             # Default Profile / status change nahi hoga
             if getattr(instance, 'is_default', False):
@@ -2483,6 +2480,14 @@ class BulkUpdateView(APIView):
                 errors.append({'id': obj_id, 'error': serializer.errors})
                 continue
 
+            changes = serializer.validated_data
+            if not changes:
+                errors.append({'id': obj_id, 'error': 'No valid field to update.'})
+                continue
+            if all(getattr(instance, field, None) == value for field, value in changes.items()):
+                unchanged.append(obj_id)
+                continue
+
             extra = {'modified_by': request.user}
             if model_name == 'User':
                 # Admin bulk se kisi ko Super Admin na bana sake
@@ -2499,9 +2504,17 @@ class BulkUpdateView(APIView):
             log_bulk(request.user, 'updated', model_name, obj_id, instance, item_data.keys())
             updated.append(obj_id)
 
+        if updated:
+            message = f'{len(updated)} {model_name} record(s) updated.'
+        elif unchanged and not errors:
+            message = 'No changes found. Data is already up to date.'
+        else:
+            message = 'No record was updated.'
+
         return Response({
-            'message': f'{len(updated)} {model_name} record(s) updated.',
+            'message': message,
             'updated_ids': updated,
+            'unchanged_ids': unchanged,
             'errors': errors,
         })
 
