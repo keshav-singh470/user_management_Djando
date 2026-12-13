@@ -785,9 +785,15 @@ class UserCreateSerializer(UserSerializer):
         profile = attrs.get('profiles')
         if profile and profile.name.lower() == 'client' and not (attrs.get('company_name') or '').strip():
             raise serializers.ValidationError({'company_name': 'Company name is required for a Client.'})
-        base = [{'contact_type': 'email', 'value': attrs.get('email', '')}]
-        if attrs.get('phone'):
-            base.append({'contact_type': 'phone', 'value': attrs['phone']})
+        comms = attrs.get('communications', [])
+        base = []
+        for ctype in CONTACT_TYPES:
+            value = str(attrs.get(ctype) or '').strip().lower()
+            # jo value list mein pehle se hai, use dobara mat jodo
+            already = any(c.get('contact_type') == ctype
+                          and str(c.get('value', '')).strip().lower() == value for c in comms)
+            if value and not already:
+                base.append({'contact_type': ctype, 'value': value})
         attrs = self._clean_extras(attrs, base)
         return attrs
 
@@ -800,6 +806,28 @@ class UserCreateSerializer(UserSerializer):
         if qs.exists():
             raise serializers.ValidationError("A user with this username already exists.")
         return value
+
+    def to_internal_value(self, data):
+        # Upar email/phone na bheja ho to communications mein se utha lo
+        if hasattr(data, 'keys'):
+            data = copy_data(data)
+            comms = data.get('communications')
+            if isinstance(comms, str):
+                try:
+                    comms = json.loads(comms)
+                except ValueError:
+                    comms = None    # galat JSON ka error parent serializer dega
+            if isinstance(comms, list):
+                for ctype in CONTACT_TYPES:
+                    if data.get(ctype):
+                        continue
+                    items = [c for c in comms if isinstance(c, dict)
+                             and c.get('contact_type') == ctype and c.get('value')]
+                    if items:
+                        # jispar is_primary true hai wo, warna list ka pehla
+                        chosen = next((c for c in items if c.get('is_primary') is True), items[0])
+                        data[ctype] = str(chosen['value']).strip()
+        return super().to_internal_value(data)
 
     @transaction.atomic
     def create(self, validated_data):
