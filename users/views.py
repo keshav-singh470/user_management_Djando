@@ -1202,10 +1202,14 @@ TEAM_VIEW_ROLES = ('Super Admin', 'Admin', 'Manager')
 def _person(user):
     return {'id': user.id, 'name': f'{user.first_name} {user.last_name}'.strip() or user.email}
 
+def _person_with_role(user):
+    return {**_person(user), 'role': role_of(user)}
+
 
 def _project_head(project):
     return {'id': project.id, 'title': project.title,
             'status': project.status.name if project.status else None,
+            'created_by': _person_with_role(project.created_by) if project.created_by else None,
             'manager': _person(project.assigned_manager) if project.assigned_manager else None}
 
 
@@ -1443,7 +1447,7 @@ class ProjectDeveloperView(APIView):
 
     def _payload(self, project):
         return [{'mapping_id': a.id, **_person(a.developer),
-                 'assigned_by': _person(a.created_by) if a.created_by else None}
+                 'assigned_by': _person_with_role(a.created_by) if a.created_by else None}
                 for a in self._rows(project)]
 
     def get(self, request, pk):
@@ -1499,13 +1503,17 @@ class ProjectDeveloperView(APIView):
         if removed:
             log_activity(request.user, 'updated', 'Removed Developer(s) from project: ' + ', '.join(removed), project=project)
 
-        response = {'message': 'Project developers updated.' if (added or removed)
-                    else 'No change was made.',
-                    'project': _project_head(project),
-                    'modified_by': {**_person(request.user), 'role': role_of(request.user)},
-                    'developers': self._payload(project)}
+        if not (added or removed):
+            return Response({'success': False, 'status_code': 400,
+                             'message': 'No change was made.', 'errors': errors},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        response = {'message': 'Project developers updated.'}
         if errors:
-            response['errors'] = errors
+            response['errors'] = errors    # data se pehle dikhe
+        response.update({'project': _project_head(project),
+                         'modified_by': _person_with_role(request.user),
+                         'developers': self._payload(project)})
         return Response(response)
 
 # ==========================================
@@ -1570,6 +1578,11 @@ class TaskDeveloperAssignView(APIView):
         if assigned:
             log_activity(request.user, 'assigned', 'Assigned Developer(s): ' + ', '.join(assigned),
                          project=task.project, task=task)
+
+        if not assigned:
+            return Response({'success': False, 'status_code': 400,
+                             'message': 'No new Developer was assigned.', 'errors': errors},
+                            status=status.HTTP_400_BAD_REQUEST)
 
         current = [a.developer for a in task.developer_assignments.filter(is_active=True).select_related('developer')]
         response = {
