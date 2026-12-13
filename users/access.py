@@ -30,9 +30,8 @@ def visible_projects(user):
             team_leader_assignments__is_active=True).distinct()
     if role == 'Developer':
         return Project.objects.filter(
-            tasks__developer_assignments__developer=user,
-            tasks__developer_assignments__is_active=True,
-            tasks__is_active=True).distinct()
+            developer_assignments__developer=user,
+            developer_assignments__is_active=True).distinct()
     return Project.objects.none()
 
 
@@ -42,11 +41,14 @@ def visible_tasks(user):
     tasks = ProjectTask.objects.filter(project__is_active=True)
     if role in FULL_ACCESS_ROLES:
         return tasks
-    if role in ('Manager', 'Client'):
+    if role == 'Manager':
+        return tasks.filter(project__in=visible_projects(user)).filter(
+            Q(owner_manager__isnull=True) | Q(owner_manager=user))
+    if role == 'Client':
         return tasks.filter(project__in=visible_projects(user))
     if role == 'Team Leader':
         return tasks.filter(project__in=visible_projects(user)).filter(
-            Q(created_by=user) |
+            Q(team_leader=user) |
             Q(developer_assignments__developer=user, developer_assignments__is_active=True)
         ).distinct()
     if role == 'Developer':
@@ -72,3 +74,10 @@ def visible_subtasks(user):
 def can_see_inactive(user):
     """Soft-deleted records (?all=true / ?is_active=false) only for these roles."""
     return role_of(user) in ('Super Admin', 'Admin', 'Manager')
+
+def visible_tl_assignments(project, user):
+    """Project ke active TL. Manager ko purane Manager ke jode hue TL nahi dikhte."""
+    links = project.team_leader_assignments.filter(is_active=True, team_leader__is_active=True)
+    if role_of(user) == 'Manager':
+        links = links.exclude(Q(created_by__profiles__name='Manager') & ~Q(created_by=user))
+    return links.select_related('team_leader')

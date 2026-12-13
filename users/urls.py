@@ -17,8 +17,6 @@ urlpatterns = [
     # User endpoints (APIView)
     path('users/', views.UserListCreateView.as_view()),
     path('users/<int:pk>/', views.UserDetailView.as_view()),
-    path('users/<int:pk>/activate/', views.UserActivateView.as_view()),
-    path('users/<int:pk>/deactivate/', views.UserDeactivateView.as_view()),
     path('users/<int:pk>/set-password/', views.UserSetPasswordView.as_view()),
 
     # Profile endpoints
@@ -32,16 +30,10 @@ urlpatterns = [
     # Client endpoints (APIView)
     path('clients/', views.ClientListCreateView.as_view()),
     path('clients/<int:pk>/', views.ClientDetailView.as_view()),
-    path('clients/<int:pk>/activate/', views.ClientActivateView.as_view()),
-    path('clients/<int:pk>/deactivate/', views.ClientDeactivateView.as_view()),
-
+   
     # Project endpoints (APIView)
     path('projects/', views.ProjectListCreateView.as_view()),            
     path('projects/<int:pk>/', views.ProjectDetailView.as_view()),
-
-    path('users/<int:pk>/restore/', views.UserRestoreView.as_view()),
-    path('clients/<int:pk>/restore/', views.ClientRestoreView.as_view()),
-    path('projects/<int:pk>/restore/', views.ProjectRestoreView.as_view()),
 
     # Task endpoints
     path('tasks/', views.TaskListView.as_view()),
@@ -50,7 +42,8 @@ urlpatterns = [
     path('projects/<int:project_id>/tasks/<int:pk>/', views.ProjectTaskDetailView.as_view()),
     path('tasks/<int:task_id>/comments/', views.TaskCommentListCreateView.as_view()),
     path('comments/<int:pk>/', views.TaskCommentDetailView.as_view()),
-    path('tasks/<int:pk>/activate/', views.ProjectTaskActivateView.as_view()),
+    path('projects/<int:pk>/developers/', views.ProjectDeveloperView.as_view()),
+     
 
     # Auth endpoints ke saath
     path('auth/refresh/', TokenRefreshView.as_view()),

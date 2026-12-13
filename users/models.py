@@ -2,6 +2,9 @@ from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.db import models
 from django.db.models.functions import Lower
+from django.db.models.signals import post_save
+from django.dispatch import receiver
+from django.utils import timezone
 
 
 # ==========================================
@@ -125,6 +128,55 @@ class User(AbstractUser, AuditModel):
     def __str__(self):
         return self.email
 
+class UserCommunication(AuditModel):
+    """
+    User ka ek Email ya Phone entry. 'contact_type' batata hai kaunsa hai.
+    Har type (email/phone) ki sirf EK active primary ho sakti hai.
+    """
+    CONTACT_TYPES = [('email', 'Email'), ('phone', 'Phone')]
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='communications')
+    contact_type = models.CharField(max_length=10, choices=CONTACT_TYPES)
+    value = models.CharField(max_length=254)
+    is_primary = models.BooleanField(default=False)
+    label = models.CharField(max_length=30, blank=True, null=True)   # "Work", "Personal" (optional)
+
+    class Meta:
+        ordering = ['-is_primary', '-created_at']
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'contact_type'],
+                                     condition=models.Q(is_primary=True, is_active=True),
+                                     name='unique_primary_contact_per_type'),
+            models.UniqueConstraint(fields=['contact_type', 'value'],
+                                     condition=models.Q(is_active=True),
+                                     name='unique_active_contact_value'),
+        ]
+
+    def __str__(self):
+        return f"{self.contact_type}: {self.value}"
+
+
+class UserAddress(AuditModel):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='addresses')
+    label = models.CharField(max_length=30, blank=True, null=True)   # "Permanent", "Current", "Office"
+    address_line1 = models.CharField(max_length=200)
+    address_line2 = models.CharField(max_length=200, blank=True, null=True)
+    city = models.CharField(max_length=100)
+    state = models.CharField(max_length=100)
+    country = models.CharField(max_length=100)
+    zip_code = models.CharField(max_length=20)
+    is_primary = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['-is_primary', '-created_at']
+        constraints = [
+            models.UniqueConstraint(fields=['user'], condition=models.Q(is_primary=True, is_active=True),
+                                     name='unique_primary_address_per_user'),
+        ]
+
+    def __str__(self):
+        return f"{self.label}: {self.city}"
+
 
 class Client(AuditModel):
     first_name = models.CharField(max_length=100, null=True, blank=True)
@@ -202,6 +254,20 @@ class ProjectTeamLeaderAssignment(AuditModel):
                                      name='unique_active_project_team_leader')
         ]
 
+class ProjectDeveloperAssignment(AuditModel):
+    """Project aur Developer ka mapping. created_by = kisne jodha (Manager/Admin/TL)."""
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='developer_assignments')
+    developer = models.ForeignKey(User, on_delete=models.CASCADE,
+                                  limit_choices_to={'profiles__name': 'Developer'},
+                                  related_name='project_developer_assignments')
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['project', 'developer'],
+                                    condition=models.Q(is_active=True),
+                                    name='unique_active_project_developer')
+        ]
+
 
 class TaskDeveloperAssignment(AuditModel):
     """Task aur Developer ke beech ka mapping. Same wajah se restore nahi chahiye."""
@@ -255,6 +321,10 @@ class ProjectTask(AuditModel):
     deadline_date = models.DateField(null=True, blank=True)
     completion_date = models.DateField(null=True, blank=True)   # actual completion date
     estimated_hours = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    team_leader = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name='led_tasks')
+    owner_manager = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
+                                      related_name='owned_tasks')
 
     class Meta:
         ordering = ['-id']
@@ -306,3 +376,31 @@ class ActivityLog(models.Model):
 
     def __str__(self):
         return self.description
+
+def release_team_leader(user, by_user, project=None):
+    """TL hatao: tasks safe rahenge, sirf team_leader null hoga."""
+    tasks = ProjectTask.objects.filter(team_leader=user)
+    links = ProjectTeamLeaderAssignment.objects.filter(team_leader=user, is_active=True)
+    if project:
+        tasks = tasks.filter(project=project)
+        links = links.filter(project=project)
+    now = timezone.now()
+    tasks.update(team_leader=None, modified_by=by_user, modified_at=now)
+    links.update(is_active=False, deleted_by=by_user, deleted_at=now,
+                 modified_by=by_user, modified_at=now)
+
+
+@receiver(post_save, sender=User)
+def release_on_user_delete(sender, instance, **kwargs):
+    """User kisi bhi tarike se soft delete ho (PATCH, DELETE, bulk), ye chalega."""
+    if instance.is_active and instance.status == 'Active':
+        return
+    now = timezone.now()
+    release_team_leader(instance, instance.deleted_by)
+    TaskDeveloperAssignment.objects.filter(developer=instance, is_active=True).update(
+        is_active=False, deleted_by=instance.deleted_by, deleted_at=now)
+    SubTask.objects.filter(assigned_developer=instance).update(assigned_developer=None)
+    Project.objects.filter(assigned_manager=instance).update(
+        assigned_manager=None, modified_by=instance.deleted_by, modified_at=now)
+    ProjectDeveloperAssignment.objects.filter(developer=instance, is_active=True).update(
+        is_active=False, deleted_by=instance.deleted_by, deleted_at=now)

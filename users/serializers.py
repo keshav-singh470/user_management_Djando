@@ -3,7 +3,9 @@ from rest_framework import serializers
 from .models import User, Client, Profile, Project, ProjectAttachment, ProjectTask, TaskComment, LookupValue, TaskAttachment, TaskDeveloperAssignment, SubTask
 from django.core.cache import cache
 from django.db.models import Q
-
+from django.core.validators import validate_email as django_validate_email
+from .models import UserCommunication, UserAddress
+import json
 import os
 from django.db import transaction
 from django.utils import timezone
@@ -13,6 +15,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 import difflib
 from .permissions import role_of
 from django.http import QueryDict
+from .access import visible_tl_assignments
 
 
 def copy_data(data):
@@ -255,7 +258,255 @@ class LookupValueSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
                 raise serializers.ValidationError({'name': f"'{name}' already exists in this category."})
         return attrs
 
+MAX_PER_TYPE = 8
+CONTACT_TYPES = ('email', 'phone')
+COMM_KEYS = {'id', 'contact_type', 'value', 'is_primary', 'label', 'remove'}
+ADDR_KEYS = {'id', 'label', 'address_line1', 'address_line2', 'city', 'state', 'country',
+             'zip_code', 'is_primary', 'remove'}
+ADDR_REQUIRED = {'address_line1': 'Address line 1', 'city': 'City', 'state': 'State',
+                 'country': 'Country', 'zip_code': 'Zip code'}
+
+def _err(field, msg):
+    raise serializers.ValidationError({field: [msg]})
+
+
+def _item_id(item, field):
+    raw = item.get('id')
+    if raw in (None, ''):
+        return None
+    if isinstance(raw, bool) or not str(raw).isdigit():
+        _err(field, 'Invalid id.')
+    return int(raw)
+
+
+def _flag(item, key, field):
+    value = item.get(key, False)
+    if not isinstance(value, bool):
+        _err(field, f'{key} must be true or false.')
+    return value
+
+
+def _clean_value(ctype, value):
+    value = str(value or '').strip()
+    if ctype == 'email':
+        value = value.lower()
+        try:
+            django_validate_email(value)
+        except DjangoValidationError:
+            _err('communications', 'Enter a valid email address.')
+    elif not value.isdigit() or len(value) != 10:
+        _err('communications', 'Phone number must be exactly 10 digits.')
+    return value
+
+
+def clean_communications(items, user=None):
+    if not isinstance(items, list):
+        _err('communications', 'communications must be a list.')
+    rows, seen = [], set()
+    for item in items:
+        if not isinstance(item, dict):
+            _err('communications', 'Each contact must be an object.')
+        extra = set(item) - COMM_KEYS
+        if extra:
+            _err('communications', f"Unknown field: {', '.join(sorted(extra))}.")
+        cid = _item_id(item, 'communications')
+        remove = _flag(item, 'remove', 'communications')
+        primary = _flag(item, 'is_primary', 'communications')
+        if cid:
+            existing = user.communications.filter(pk=cid, is_active=True).first() if user else None
+            if not existing:
+                _err('communications', 'Contact not found for this user.')
+            ctype = existing.contact_type
+            if item.get('contact_type') and item['contact_type'] != ctype:
+                _err('communications', 'Contact type cannot be changed.')
+        else:
+            ctype = item.get('contact_type')
+            if ctype not in CONTACT_TYPES:
+                _err('communications', 'contact_type must be email or phone.')
+            if remove:
+                _err('communications', 'Send the id of the contact you want to remove.')
+            if 'value' not in item:
+                _err('communications', 'Value is required for a new contact.')
+        if remove and primary:
+            _err('communications', 'A contact cannot be removed and made primary together.')
+        label = item.get('label')
+        if label is not None and len(str(label).strip()) > 30:
+            _err('communications', 'Label cannot be more than 30 characters.')
+        row = {'id': cid, 'contact_type': ctype, 'remove': remove, 'is_primary': primary,
+               'has_label': 'label' in item, 'label': (str(label).strip() or None) if label is not None else None}
+        if 'value' in item and not remove:
+            value = _clean_value(ctype, item['value'])
+            if (ctype, value) in seen:
+                _err('communications', f'This {ctype} is repeated in the request.')
+            seen.add((ctype, value))
+            taken = UserCommunication.objects.filter(contact_type=ctype, value__iexact=value, is_active=True)
+            if cid:
+                taken = taken.exclude(pk=cid)
+            if ctype == 'email':
+                other = User.objects.filter(email__iexact=value)
+                if user:
+                    other = other.exclude(pk=user.pk)
+                if other.exists():
+                    _err('communications', 'This email is already in use.')
+            if taken.exists():
+                _err('communications', 'This email is already in use.' if ctype == 'email'
+                     else 'This phone number is already in use.')
+            row['value'] = value
+        rows.append(row)
+
+    for ctype in CONTACT_TYPES:
+        of_type = [r for r in rows if r['contact_type'] == ctype]
+        if sum(1 for r in of_type if r['is_primary'] and not r['remove']) > 1:
+            _err('communications', f'Only one primary {ctype} is allowed.')
+        current = user.communications.filter(contact_type=ctype, is_active=True).count() if user else 0
+        added = sum(1 for r in of_type if not r['id'] and not r['remove'])
+        removed = sum(1 for r in of_type if r['remove'])
+        if current + added - removed > MAX_PER_TYPE:
+            _err('communications', f'You can add at most {MAX_PER_TYPE} '
+                 f"{'emails' if ctype == 'email' else 'phone numbers'}.")
+    return rows
+
+
+def apply_communications(user, rows, actor):
+    now = timezone.now()
+    for row in [r for r in rows if not r['remove']]:
+        ctype = row['contact_type']
+        if row['id']:
+            comm = user.communications.get(pk=row['id'], is_active=True)
+            if 'value' in row:
+                comm.value = row['value']
+            if row['has_label']:
+                comm.label = row['label']
+            comm.modified_by = actor
+        else:
+            comm = UserCommunication(user=user, contact_type=ctype, value=row['value'],
+                                     label=row['label'], created_by=actor)
+        if row['is_primary']:
+            others = user.communications.filter(contact_type=ctype, is_active=True, is_primary=True)
+            if comm.pk:
+                others = others.exclude(pk=comm.pk)
+            others.update(is_primary=False)
+            comm.is_primary = True
+        comm.save()
+
+    for row in [r for r in rows if r['remove']]:
+        comm = user.communications.get(pk=row['id'], is_active=True)
+        if comm.is_primary:
+            _err('communications', 'A primary contact cannot be removed. Make another one primary first.')
+        comm.is_active = False
+        comm.deleted_at = now
+        comm.deleted_by = actor
+        comm.save()
+
+    for ctype in CONTACT_TYPES:
+        active = user.communications.filter(contact_type=ctype, is_active=True)
+        if active.exists() and not active.filter(is_primary=True).exists():
+            first = active.order_by('id').first()
+            first.is_primary = True
+            first.save()
+        primary = active.filter(is_primary=True).first()
+        if primary:
+            setattr(user, ctype, primary.value)
+    user.save(update_fields=['email', 'phone'])
+
+
+def _plain(func, *args, **kwargs):
+    """Purane validators ka error 'addresses' field ke andar dikhane ke liye."""
+    try:
+        return func(*args, **kwargs)
+    except serializers.ValidationError as exc:
+        detail = exc.detail
+        _err('addresses', str(detail[0] if isinstance(detail, list) else detail))
+
+
+def clean_addresses(items, user=None):
+    if not isinstance(items, list):
+        _err('addresses', 'addresses must be a list.')
+    rows = []
+    for item in items:
+        if not isinstance(item, dict):
+            _err('addresses', 'Each address must be an object.')
+        extra = set(item) - ADDR_KEYS
+        if extra:
+            _err('addresses', f"Unknown field: {', '.join(sorted(extra))}.")
+        aid = _item_id(item, 'addresses')
+        remove = _flag(item, 'remove', 'addresses')
+        primary = _flag(item, 'is_primary', 'addresses')
+        if aid:
+            if not (user and user.addresses.filter(pk=aid, is_active=True).exists()):
+                _err('addresses', 'Address not found for this user.')
+        else:
+            if remove:
+                _err('addresses', 'Send the id of the address you want to remove.')
+            for key, label in ADDR_REQUIRED.items():
+                if not str(item.get(key) or '').strip():
+                    _err('addresses', f'{label} is required.')
+        if remove and primary:
+            _err('addresses', 'An address cannot be removed and made primary together.')
+        values = {}
+        for key in ('label', 'address_line1', 'address_line2', 'city', 'state', 'country', 'zip_code'):
+            if key not in item:
+                continue
+            raw = str(item[key] or '').strip()
+            if key in ADDR_REQUIRED and not raw:
+                _err('addresses', f'{ADDR_REQUIRED[key]} cannot be blank.')
+            if key == 'label' and len(raw) > 30:
+                _err('addresses', 'Label cannot be more than 30 characters.')
+            if key in ('address_line1', 'address_line2') and len(raw) > 200:
+                _err('addresses', 'Address line cannot be more than 200 characters.')
+            if key in ('city', 'state', 'country') and raw:
+                raw = _plain(validate_letters_only, raw, key.capitalize())
+            if key == 'zip_code' and raw:
+                raw = _plain(validate_digits_only, raw, 'Zip code', exact_len=6)
+            values[key] = raw or None
+        rows.append({'id': aid, 'remove': remove, 'is_primary': primary, 'values': values})
+
+    if sum(1 for r in rows if r['is_primary'] and not r['remove']) > 1:
+        _err('addresses', 'Only one primary address is allowed.')
+    current = user.addresses.filter(is_active=True).count() if user else 0
+    added = sum(1 for r in rows if not r['id'] and not r['remove'])
+    removed = sum(1 for r in rows if r['remove'])
+    if current + added - removed > MAX_PER_TYPE:
+        _err('addresses', f'You can add at most {MAX_PER_TYPE} addresses.')
+    return rows
+
+
+def apply_addresses(user, rows, actor):
+    now = timezone.now()
+    for row in [r for r in rows if not r['remove']]:
+        if row['id']:
+            addr = user.addresses.get(pk=row['id'], is_active=True)
+            for key, value in row['values'].items():
+                setattr(addr, key, value)
+            addr.modified_by = actor
+        else:
+            addr = UserAddress(user=user, created_by=actor, **row['values'])
+        if row['is_primary']:
+            others = user.addresses.filter(is_active=True, is_primary=True)
+            if addr.pk:
+                others = others.exclude(pk=addr.pk)
+            others.update(is_primary=False)
+            addr.is_primary = True
+        addr.save()
+
+    for row in [r for r in rows if r['remove']]:
+        addr = user.addresses.get(pk=row['id'], is_active=True)
+        if addr.is_primary:
+            _err('addresses', 'A primary address cannot be removed. Make another one primary first.')
+        addr.is_active = False
+        addr.deleted_at = now
+        addr.deleted_by = actor
+        addr.save()
+
+    active = user.addresses.filter(is_active=True)
+    if active.exists() and not active.filter(is_primary=True).exists():
+        first = active.order_by('id').first()
+        first.is_primary = True
+        first.save()
+
 class UserSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
+    communications = serializers.ListField(child=serializers.DictField(), required=False, write_only=True)
+    addresses = serializers.ListField(child=serializers.DictField(), required=False, write_only=True)
     profiles = DynamicProfileField(
         slug_field='name',
         queryset=Profile.objects.all(),
@@ -266,6 +517,11 @@ class UserSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
     modified_by = serializers.SerializerMethodField()
     deleted_by = serializers.SerializerMethodField()
     restored_by = serializers.SerializerMethodField()
+
+    remove_image = serializers.BooleanField(write_only=True, required=False)
+
+    def validate_image(self, value):
+        return validate_profile_image(value) if value else value
 
     def get_created_by(self, obj):
         return _user_summary(obj.created_by)
@@ -332,13 +588,11 @@ class UserSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
         fields = [
             'id', 'first_name', 'last_name', 'email', 'username', 'profiles',
             'date_of_birth', 'gender', 'nationality', 'image', 'blood_group',
-            'phone', 'permanent_address', 'permanent_address_2', 'permanent_city', 
-            'permanent_state', 'permanent_country', 'permanent_zip_code','current_address',
-            'current_address_2', 'current_city', 'current_state', 'current_country', 'current_zip_code',
+            'phone', 'remove_image',
             'emergency_contact_name', 'emergency_contact_number',
             'emergency_contact_relationship', 'status','company_name',
             'created_at', 'created_by', 'modified_at', 'modified_by',
-            'deleted_at', 'deleted_by', 'restored_at', 'restored_by',
+            'deleted_at', 'deleted_by', 'restored_at', 'restored_by', 'communications', 'addresses',
         ]
         read_only_fields = ['id', 'created_at', 'modified_at', 'deleted_at', 'restored_at']
         # We will handle the required validation here instead of in the model.
@@ -363,6 +617,38 @@ class UserSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
                  
             },
         }
+
+    def _clean_extras(self, attrs, base=()):
+        if 'communications' in attrs or base:
+            attrs['communications'] = clean_communications(
+                list(base) + list(attrs.get('communications', [])), self.instance)
+        if 'addresses' in attrs:
+            attrs['addresses'] = clean_addresses(attrs['addresses'], self.instance)
+        return attrs
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        comms = validated_data.pop('communications', None)
+        addrs = validated_data.pop('addresses', None)
+        remove_image = validated_data.pop('remove_image', False)
+        actor = validated_data.get('modified_by')
+        old_image = instance.image if instance.image else None
+        new_image = validated_data.get('image')
+        if remove_image and new_image:
+            raise serializers.ValidationError({'image': ['Send either a new image or remove_image, not both.']})
+        if remove_image:
+            validated_data['image'] = None
+        user = super().update(instance, validated_data)
+        if old_image and (remove_image or new_image):
+            old_image.delete(save=False)
+        if comms is not None:
+            apply_communications(user, comms, actor)
+        if addrs is not None:
+            apply_addresses(user, addrs, actor)
+        return user
+
+  
+  
    
     def validate(self, attrs):
         if self.instance:
@@ -370,6 +656,14 @@ class UserSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
             company = attrs.get('company_name', self.instance.company_name)
             if profile and profile.name.lower() == 'client' and not (company or '').strip():
                 raise serializers.ValidationError({'company_name': 'Company name is required for a Client.'})
+            for field in ('email', 'phone'):
+                if field in attrs:
+                    current = getattr(self.instance, field) or ''
+                    if str(attrs[field] or '').lower() != current.lower():
+                        raise serializers.ValidationError(
+                            {field: 'Use communications to change the primary email or phone.'})
+                    attrs.pop(field)
+            attrs = self._clean_extras(attrs)
         return attrs
         
     def validate_email(self, value):       #Duplicate email check
@@ -390,6 +684,16 @@ class UserSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
                 ret.pop(field, None)
         if not instance.modified_by:
             ret.pop('modified_at', None)      # not modified yet, so do not show it
+
+        ret['communications'] = [
+            {'id': c.id, 'contact_type': c.contact_type, 'value': c.value,
+             'is_primary': c.is_primary, 'label': c.label}
+            for c in instance.communications.filter(is_active=True).order_by('contact_type', '-is_primary', 'id')]
+        ret['addresses'] = [
+            {'id': a.id, 'label': a.label, 'address_line1': a.address_line1, 'address_line2': a.address_line2,
+             'city': a.city, 'state': a.state, 'country': a.country, 'zip_code': a.zip_code,
+             'is_primary': a.is_primary}
+            for a in instance.addresses.filter(is_active=True).order_by('-is_primary', 'id')]
         return ret
 
     def to_internal_value(self, data):
@@ -398,6 +702,13 @@ class UserSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
                 {'non_field_errors': ['Send a JSON object, for example {"email": "user@example.com"}.']})
         # 1. We create a copy of the request data so that we can modify it without affecting the original data
         data = copy_data(data)
+        for key in ('communications', 'addresses'):
+            raw = data.get(key)
+            if isinstance(raw, str):
+                try:
+                    data[key] = json.loads(raw)
+                except ValueError:
+                    raise serializers.ValidationError({key: [f'{key} must be valid JSON.']})
         # 2. Remove unnecessary spaces from the beginning and end of string fields using .strip()
         for key in data:
             if isinstance(data[key], str):
@@ -463,7 +774,7 @@ class UserCreateSerializer(UserSerializer):
         validate_password_complexity(value)
         return value
 
-    def validate(self, attrs):                       #username (ya email se banne wala username) duplicate to nahi
+    def validate(self, attrs):                        
         email = attrs.get('email', '')
         username = attrs.get('username') or email
         if User.objects.filter(username__iexact=username).exists():
@@ -474,6 +785,10 @@ class UserCreateSerializer(UserSerializer):
         profile = attrs.get('profiles')
         if profile and profile.name.lower() == 'client' and not (attrs.get('company_name') or '').strip():
             raise serializers.ValidationError({'company_name': 'Company name is required for a Client.'})
+        base = [{'contact_type': 'email', 'value': attrs.get('email', '')}]
+        if attrs.get('phone'):
+            base.append({'contact_type': 'phone', 'value': attrs['phone']})
+        attrs = self._clean_extras(attrs, base)
         return attrs
 
     def validate_username(self, value):
@@ -486,17 +801,21 @@ class UserCreateSerializer(UserSerializer):
             raise serializers.ValidationError("A user with this username already exists.")
         return value
 
+    @transaction.atomic
     def create(self, validated_data):
+        comms = validated_data.pop('communications', [])
+        addrs = validated_data.pop('addresses', [])
+        validated_data.pop('remove_image', None)
+        actor = validated_data.get('created_by')
         email = validated_data.get('email', '')
         prefix = email.split('@')[0] if '@' in email else email
-        dynamic_default_password = f"{prefix}@123"
-
-        password = validated_data.pop('password', None) or dynamic_default_password
-
+        password = validated_data.pop('password', None) or f"{prefix}@123"
         if not validated_data.get('username'):
             validated_data['username'] = email
-
-        return User.objects.create_user(password=password, **validated_data)
+        user = User.objects.create_user(password=password, **validated_data)
+        apply_communications(user, comms, actor)
+        apply_addresses(user, addrs, actor)
+        return user
 
 
 
@@ -711,6 +1030,23 @@ class ClientRelatedField(serializers.PrimaryKeyRelatedField):          # old cli
         self.fail('incorrect_type', data_type=type(data).__name__)
 
 
+def task_progress(task):
+    if task.status and task.status.name == 'Completed':
+        return 100
+    subs = [s for s in task.subtasks.all() if s.is_active]
+    if not subs:
+        return 0
+    done = sum(1 for s in subs if s.status and s.status.name == 'Completed')
+    return round(done * 100 / len(subs))
+
+
+def project_progress(project):
+    tasks = [t for t in project.tasks.all() if t.is_active]
+    if not tasks:
+        return 0
+    return round(sum(task_progress(t) for t in tasks) / len(tasks))
+
+
 class ProjectSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
     created_by = serializers.SerializerMethodField()
     modified_by = serializers.SerializerMethodField()
@@ -785,8 +1121,12 @@ class ProjectSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
         return self._format_user(obj.deleted_by)
 
     def get_team_leaders(self, obj):
-        return [_user_summary(a.team_leader) for a in
-                obj.team_leader_assignments.filter(is_active=True).select_related('team_leader')]
+        request = self.context.get('request')
+        if request:
+            links = visible_tl_assignments(obj, request.user)
+        else:
+            links = obj.team_leader_assignments.filter(is_active=True, team_leader__is_active=True)
+        return [_user_summary(a.team_leader) for a in links]
 
     def get_attachments(self, obj):                   # Project_Attachment 
         request = self.context.get('request')
@@ -800,24 +1140,18 @@ class ProjectSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
     def get_tasks_count(self, obj):              # Task_count        
         return obj.tasks.filter(is_active=True).count()
 
-    def get_progress_percent(self, obj):                     
-        tasks = list(obj.tasks.filter(is_active=True))
-        if not tasks:
-            return 0
-        done = sum(1 for t in tasks if t.status and t.status.name == 'Completed')
-        return round(done * 100 / len(tasks))
+    def get_progress_percent(self, obj):
+        return project_progress(obj)
 
     def validate(self, attrs):
-        # New: A Project cannot be marked as Completed until all its Tasks are Completed.
         new_status = attrs.get('status')
         if self.instance and new_status and new_status.name == 'Completed':
             old_name = self.instance.status.name if self.instance.status else None
             if old_name != 'Completed':
-                pending = self.instance.tasks.filter(is_active=True).exclude(status__name='Completed')
-                if pending.exists():
-                    names = ', '.join(f"'{t.title}' ({t.status.name if t.status else 'No status'})" for t in pending)
+                pending = self.instance.tasks.filter(is_active=True).exclude(status__name='Completed').count()
+                if pending:
                     raise serializers.ValidationError({
-                        'status': f"Cannot mark this Project as Completed — {pending.count()} Task(s) are still not completed: {names}."
+                        'status': f'Cannot complete this project. {pending} task(s) are not completed yet.'
                     })
         return attrs
         
@@ -830,31 +1164,22 @@ class ProjectSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
         if user is None:
             return user
         if self.instance and self.instance.assigned_manager_id == user.id:
-            raise serializers.ValidationError(
-                f"This project is already assigned to {user.email}.")
+            raise serializers.ValidationError('This manager is already assigned to the project.')
         if not user.is_active or user.status != 'Active':
-            raise serializers.ValidationError(
-                f"User {user.id} ({user.email}) is inactive (deleted). Restore the user with "
-                f"PUT /api/users/{user.id}/restore/ or choose another active Manager.")
+            raise serializers.ValidationError('This user is inactive.')
         role = user.profiles.name if user.profiles else None
         if role != 'Manager':
-            raise serializers.ValidationError(
-                f"User {user.id} ({user.email}) has the profile '{role or 'none'}'. "
-                f"Only a user with the 'Manager' profile can be assigned to a project.")
+            raise serializers.ValidationError('Only a Manager can be assigned to a project.')
         return user
 
     def validate_client(self, user):
         if user is None:
             return user
         if not user.is_active or user.status != 'Active':
-            raise serializers.ValidationError(
-                f"User {user.id} ({user.email}) is inactive (deleted). Restore the user with "
-                f"PUT /api/users/{user.id}/restore/ or choose another client.")
+            raise serializers.ValidationError('This user is inactive.')
         role = user.profiles.name if user.profiles else None
         if role != 'Client':
-            raise serializers.ValidationError(
-                f"User {user.id} ({user.email}) has the profile '{role or 'none'}'. "
-                f"Only a user with the 'Client' profile can be set as the project client.")
+            raise serializers.ValidationError('Only a Client can be set as the project client.')
         return user
 
     def validate_title(self, value):
@@ -993,6 +1318,17 @@ class DeveloperAssignSerializer(serializers.Serializer):
 # ==========================================
 # PROJECT ATTACHMENT SERIALIZER
 # ==========================================
+ALLOWED_IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp']
+MAX_IMAGE_SIZE = 2 * 1024 * 1024  # 2MB
+
+
+def validate_profile_image(f):
+    ext = os.path.splitext(f.name)[1].lower()
+    if ext not in ALLOWED_IMAGE_EXTENSIONS:
+        raise serializers.ValidationError('Profile photo must be a PNG, JPG or WEBP image.')
+    if f.size > MAX_IMAGE_SIZE:
+        raise serializers.ValidationError('Profile photo cannot be larger than 2MB.')
+    return f
 
 ALLOWED_EXTENSIONS = ['.pdf', '.png', '.jpg', '.jpeg', '.doc', '.docx', '.xlsx', '.txt']
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10MB
@@ -1083,12 +1419,22 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
     # id ya email se user assign hoga (ManagerRelatedField ki tarah)
     assigned_to = ManagerRelatedField(queryset=User.objects.all(), many=True, required=False, write_only=True)
     status = LookupField(category='task_status', required=False)
+    team_leader = ManagerRelatedField(queryset=User.objects.all(), required=False, allow_null=True)
+
+    def validate_team_leader(self, user):
+        request = self.context.get('request')
+        if not request or role_of(request.user) not in ('Super Admin', 'Admin', 'Manager'):
+            raise serializers.ValidationError('Only a Super Admin, Admin or Manager can set the Team Leader.')
+        project = self.context.get('project') or self.instance.project
+        if user and not project.team_leader_assignments.filter(team_leader=user, is_active=True).exists():
+            raise serializers.ValidationError('This Team Leader is not assigned to the project.')
+        return user
 
     class Meta:
         model = ProjectTask
         fields = '__all__'
         read_only_fields = ['id', 'project', 'is_active', 'completion_date', 'created_at', 'modified_at',
-                    'created_by', 'modified_by','deleted_at', 'deleted_by']
+                    'created_by', 'modified_by','deleted_at', 'deleted_by', 'owner_manager']
         extra_kwargs = {
             'title': {'required': True, 'allow_blank': False, 'allow_null': False,
                               'error_messages': {'required': 'Task title is required.'}},
@@ -1113,17 +1459,21 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
     def get_attachments_count(self, obj):
         return obj.attachments.count()
 
+    progress_percent = serializers.SerializerMethodField()
+
+    def get_progress_percent(self, obj):
+        return task_progress(obj)
+
     def validate_assigned_to(self, users):
         for user in users:
             if not user.is_active or user.status != 'Active':
-                raise serializers.ValidationError(
-                    f"User {user.id} ({user.email}) is inactive (deleted). Restore the user with "
-                    f"PUT /api/users/{user.id}/restore/ or choose another active user.")
+                raise serializers.ValidationError('One of the selected users is inactive.')
             role = user.profiles.name if user.profiles else None
             if role != 'Developer':
-                raise serializers.ValidationError(
-                    f"User {user.id} ({user.email}) has the profile '{role or 'none'}'. "
-                    f"Only a 'Developer' can be assigned to a task.")
+                raise serializers.ValidationError('Only a Developer can be assigned to a task.')
+            project = self.context.get('project') or (self.instance.project if self.instance else None)
+            if project and not project.developer_assignments.filter(developer=user, is_active=True).exists():
+                raise serializers.ValidationError('Add this Developer to the project first.')
         return users
 
     def validate_title(self, value):
@@ -1170,11 +1520,10 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
         if self.instance and new_status and new_status.name == 'Completed':
             old_name = self.instance.status.name if self.instance.status else None
             if old_name != 'Completed':
-                pending = self.instance.subtasks.filter(is_active=True).exclude(status__name='Completed')
-                if pending.exists():
-                    names = ', '.join(f"'{s.title}' ({s.status.name if s.status else 'No status'})" for s in pending)
+                pending = self.instance.subtasks.filter(is_active=True).exclude(status__name='Completed').count()
+                if pending:
                     raise serializers.ValidationError({
-                        'status': f"Cannot mark this Task as Completed — {pending.count()} SubTask(s) are still not completed: {names}."
+                        'status': f'Cannot complete this task. {pending} subtask(s) are not completed yet.'
                     })
         return attrs
 
@@ -1206,8 +1555,11 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
         ret['status'] = {'id': instance.status_id, 'name': instance.status.name} if instance.status else None
         ret['assigned_to'] = [_user_summary(a.developer) for a in
                               instance.developer_assignments.filter(is_active=True).select_related('developer')]
+        ret['team_leader'] = _user_summary(instance.team_leader)
+        ret.pop('owner_manager', None)
+
         if _is_client(self):
-            for field in ('comments', 'comments_count','attachments_count', 'estimated_hours', 'created_by', 'modified_by'):
+            for field in ('comments', 'comments_count','attachments_count', 'estimated_hours', 'created_by', 'modified_by', 'team_leader'):
                 ret.pop(field, None)
             if ret.get('assigned_to'):
                 ret['assigned_to'] = [{k: u[k] for k in ('id', 'first_name', 'last_name')} for u in ret['assigned_to']]
@@ -1253,6 +1605,9 @@ class SubTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
             raise serializers.ValidationError(
                 f"User {user.id} ({user.email}) has the profile '{role or 'none'}'. "
                 f"Only a 'Developer' can be assigned to a SubTask.")
+        task = self.context.get('task') or (self.instance.task if self.instance else None)
+        if task and not task.project.developer_assignments.filter(developer=user, is_active=True).exists():
+            raise serializers.ValidationError('Add this Developer to the project first.')
         return user
 
     def validate_title(self, value):
@@ -1302,7 +1657,7 @@ class SubTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
         ret['task'] = {
             'id': task.id,
             'title': task.title,
-            'team_leader': _user_summary(task.created_by),               
+            'team_leader': _user_summary(task.team_leader),               
             'project': {
                 'id': project.id,
                 'title': project.title,
