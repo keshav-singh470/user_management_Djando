@@ -1394,7 +1394,7 @@ class ProjectTeamLeaderView(APIView):
         response = {
             'message': 'Team Leaders assigned.' if assigned else 'No new Team Leader was assigned.',
             'project': _project_head(project),
-            'assigned_by': _person(request.user),
+            'assigned_by': {**_person(request.user), 'role': role_of(request.user)},
             'team_leaders': [
                 {'mapping_id': a.id, **_person(a.team_leader)} for a in current    
             ],
@@ -1494,7 +1494,7 @@ class ProjectDeveloperView(APIView):
         response = {'message': 'Project developers updated.' if (added or removed)
                     else 'No change was made.',
                     'project': _project_head(project),
-                    'modified_by': _person(request.user),
+                    'modified_by': {**_person(request.user), 'role': role_of(request.user)},
                     'developers': self._payload(project)}
         if errors:
             response['errors'] = errors
