@@ -2244,7 +2244,7 @@ def log_bulk(user, action, model_name, obj_id, instance=None, fields=()):
 BULK_BLOCKED_FIELDS = {
     'User': {'email', 'phone', 'username', 'password', 'status', 'communications', 'addresses'},
     'Project': {'title'},
-    'ProjectTask': {'title'},
+    'ProjectTask': {'title', 'assigned_to'},
     'SubTask': {'title'},
 }
 
@@ -2256,6 +2256,70 @@ def is_deleted(instance):
     if isinstance(instance, SubTask):
         return not instance.task.is_active or not instance.task.project.is_active
     return False
+
+# Bulk update se assign hone wale fields
+BULK_ASSIGN_FIELDS = {
+    'Project': {'team_leaders', 'developers'},
+    'ProjectTask': {'assigned_to'},
+}
+
+
+# Rules wahi hain jo alag assign API mein hain. Sirf jodta hai, purane assigned log nahi hatte
+def bulk_assign(user, model_name, instance, data):
+    role = role_of(user)
+    if set(data) - BULK_ASSIGN_FIELDS[model_name]:
+        return [], ['Send assignment fields separately from other fields.']
+
+    visible = visible_projects(user) if model_name == 'Project' else visible_tasks(user)
+    if not visible.filter(pk=instance.pk).exists():
+        return [], [f'{model_name} not found.']
+    if is_deleted(instance):
+        return [], [f'{model_name} is not available. It has been deleted.']
+
+    if model_name == 'ProjectTask' and not can_modify_task(user, instance):
+        return [], ['You are not allowed to manage Developers on this task.']
+    if 'team_leaders' in data and role not in TEAM_VIEW_ROLES:
+        return [], ['Only a Super Admin, Admin or the project Manager can assign Team Leaders.']
+    if 'developers' in data and role not in ('Super Admin', 'Admin', 'Manager', 'Team Leader'):
+        return [], ['You are not allowed to manage Developers on this project.']
+
+    done, problems = [], []
+    for field, value in data.items():
+        serializer_class = TeamLeaderAssignSerializer if field == 'team_leaders' else DeveloperAssignSerializer
+        key = 'team_leaders' if field == 'team_leaders' else 'developers'
+        serializer = serializer_class(data={key: value})
+        if not serializer.is_valid():
+            error = serializer.errors[key]
+            while isinstance(error, (list, dict)):      # andar wala pehla message nikalo
+                error = next(iter(error.values())) if isinstance(error, dict) else error[0]
+            problems.append(str(error))
+            continue
+
+        added = []
+        for person in serializer.validated_data[key]:
+            try:
+                if field == 'team_leaders':
+                    assign_team_leader(instance, person, user)
+                elif field == 'assigned_to':
+                    assign_developer(instance, person, user)
+                elif instance.developer_assignments.filter(developer=person, is_active=True).exists():
+                    raise APIError('This Developer is already assigned to this project.')
+                else:
+                    ProjectDeveloperAssignment.objects.create(project=instance, developer=person, created_by=user)
+                added.append(_person(person)['name'])
+            except APIError as e:
+                detail = getattr(e, 'detail', str(e))       # sirf message dikhao
+                if isinstance(detail, dict):
+                    detail = detail.get('error', detail)
+                problems.append(f"{person.email}: {detail}")
+
+        if added:
+            project = instance if model_name == 'Project' else instance.project
+            label = 'Team Leader(s)' if field == 'team_leaders' else 'Developer(s)'
+            log_activity(user, 'assigned', f"Bulk assigned {label}: {', '.join(added)}",
+                         project=project, task=instance if model_name == 'ProjectTask' else None)
+            done.extend(added)
+    return done, problems
 
 class BulkUpdateView(APIView):
     """
@@ -2298,6 +2362,12 @@ class BulkUpdateView(APIView):
             instance = model.objects.filter(pk=obj_id).first() if str(obj_id).isdigit() else None
             if not instance:
                 errors.append({'id': obj_id, 'error': f'{model_name} not found.'})
+                continue
+            if set(item_data) & BULK_ASSIGN_FIELDS.get(model_name, set()):
+                done, problems = bulk_assign(request.user, model_name, instance, item_data)
+                if done:
+                    updated.append(obj_id)
+                errors.extend({'id': obj_id, 'error': problem} for problem in problems)
                 continue
 
             scope = bulk_permission_scope(request.user, model_name, instance)
