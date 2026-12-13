@@ -1390,17 +1390,25 @@ class ProjectTeamLeaderView(APIView):
         if assigned:
             log_activity(request.user, 'assigned', 'Assigned Team Leader(s): ' + ', '.join(assigned), project=project)
 
-        current = visible_tl_assignments(project, request.user)
-        response = {
-            'message': 'Team Leaders assigned.' if assigned else 'No new Team Leader was assigned.',
-            'project': _project_head(project),
-            'assigned_by': {**_person(request.user), 'role': role_of(request.user)},
-            'team_leaders': [
-                {'mapping_id': a.id, **_person(a.team_leader)} for a in current    
-            ],
-        }
+        if not assigned:
+            return Response({
+                'success': False,
+                'status_code': 400,
+                'message': 'No new Team Leader was assigned.',
+                'errors': errors,
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        response = {'message': 'Team Leaders assigned.'}
+         
         if errors:
             response['errors'] = errors
+
+        current = visible_tl_assignments(project, request.user)
+        response.update({
+            'project': _project_head(project),
+            'assigned_by': {**_person(request.user), 'role': role_of(request.user)},
+            'team_leaders': [{'mapping_id': a.id, **_person(a.team_leader)} for a in current],
+        })
         return Response(response)
 
     @transaction.atomic
