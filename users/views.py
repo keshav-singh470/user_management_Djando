@@ -58,6 +58,14 @@ PROTECTED_PROFILES = {
     'Client': ('Super Admin', 'Admin'),
 }
 
+SYSTEM_PROFILES = ('super admin', 'admin', 'human resource', 'manager', 'team leader', 'developer', 'client')
+
+def profile_block_reason(user, profile):
+    if (profile.name or '').lower() in SYSTEM_PROFILES:
+        return 'System profile cannot be updated or deleted.'
+    if profile.is_default and role_of(user) != 'Super Admin':
+        return 'Only a Super Admin can update or delete this profile.'
+    return None
 
 def check_profile_assignable(request, new_profile):
     """Blocks e.g. HR from giving the Super Admin or Admin profile."""
@@ -84,7 +92,7 @@ def query_int(request, param):
     value = request.query_params.get(param)
     if value in (None, ''):
         return None
-    if not value.isdigit():
+    if not value.isdecimal():
         raise APIError(f"?{param} must be a whole number, for example ?{param}=7. You sent '{value}'.")
     return int(value)
 
@@ -102,13 +110,13 @@ def query_lookup(request, param, category):
         return None
     value = value.strip()
     qs = LookupValue.objects.filter(category=category)
-    if value.isdigit():
+    if value.isdecimal():
         obj = qs.filter(pk=int(value)).first()
     else:
         obj = qs.filter(name__iexact=value).first()
     if not obj:
         names = list(qs.values_list('name', flat=True))
-        close = None if value.isdigit() else suggest_value(value, names)
+        close = None if value.isdecimal() else suggest_value(value, names)
         msg = f"'{value}' is not a valid value for ?{param}."
         if close:
             msg += f" Did you mean '{close}'?"
@@ -162,7 +170,7 @@ class UserListCreateView(APIView):
                              ['first_name', 'last_name', 'email', 'username', 'phone'])
         profile = request.query_params.get('profile')
         if profile:
-            if profile.strip().isdigit():
+            if profile.strip().isdecimal():
                 users = users.filter(profiles__id=int(profile))
             else:
                 users = users.filter(profiles__name__iexact=profile)
@@ -214,11 +222,7 @@ class UserDetailView(APIView):
         check_can_manage_user(request, user)
         if user.pk == request.user.pk:
             raise APIError('Use /api/auth/me/ to update your own profile.', status_code=403)
-        if role_of(request.user) not in ('Super Admin', 'Admin'):
-            wants_email = any(isinstance(i, dict) and (i.get('contact_type') == 'email' or str(i.get('id', '')).isdigit())
-                              for i in (request.data.get('communications') or []))
-            if 'profiles' in request.data or wants_email:
-                raise APIError('You do not have permission to update: email, profile.', status_code=403)
+        
         if 'password' in request.data:
             raise APIError('Password cannot be updated here.')
 
@@ -267,6 +271,10 @@ class UserDetailView(APIView):
         if data:
             serializer = UserSerializer(user, data=data, partial=True)
             serializer.is_valid(raise_exception=True)
+            if role_of(request.user) not in ('Super Admin', 'Admin'):
+                rows = serializer.validated_data.get('communications', [])
+                if 'profiles' in serializer.validated_data or any(r['contact_type'] == 'email' for r in rows):
+                    raise APIError('You do not have permission to update: email, profile.', status_code=403)
             check_profile_assignable(request, serializer.validated_data.get('profiles'))
             serializer.save(modified_by=request.user)
 
@@ -376,12 +384,14 @@ class MeView(APIView):
                 raw = json.loads(raw)
             except ValueError:
                 raise APIError('communications must be valid JSON.')
+        if raw is not None and not isinstance(raw, list):
+            raise APIError('communications must be a list.')
         for item in raw or []:
             if not isinstance(item, dict):
                 continue
             if str(item.get('contact_type', '')).lower() == 'email':
                 raise APIError('You do not have permission to update: email.', status_code=403)
-            if str(item.get('id', '')).isdigit():
+            if str(item.get('id', '')).isdecimal():
                 comm = request.user.communications.filter(pk=int(item['id']), is_active=True).first()
                 if comm and comm.contact_type == 'email':
                     raise APIError('You do not have permission to update: email.', status_code=403)
@@ -495,7 +505,8 @@ class ProfileListCreateView(APIView):
     def post(self, request):
         serializer = ProfileSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        profile = serializer.save(created_by=request.user)
+        profile = serializer.save(created_by=request.user,
+                                  is_default=role_of(request.user) == 'Super Admin')
         return Response(ProfileSerializer(profile).data, status=status.HTTP_201_CREATED)
 
 
@@ -527,9 +538,9 @@ class ProfileDetailView(APIView):
         if not profile:
             raise APIError('Profile not found.', status_code=404)
         if profile.is_default:
-            raise APIError('Default profile cannot be updated.', status_code=403,
-                           hint='System profiles (Admin, Manager, Developer, etc.) are protected. '
-                                'Create a new profile instead with POST /api/profiles/.')
+            reason = profile_block_reason(request.user, profile)
+            if reason:
+                raise APIError(reason, status_code=403)
         serializer = ProfileSerializer(profile, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save(modified_by=request.user)
@@ -540,13 +551,12 @@ class ProfileDetailView(APIView):
 
     def delete(self, request, pk):
         profile = self.get_object(pk)
-        if not profile:
-            return Response({'error': 'Profile not found'}, status=status.HTTP_404_NOT_FOUND)
-        if profile.is_default:
-            return Response({'error': 'Default profile cannot be deleted'}, status=status.HTTP_403_FORBIDDEN)
+        # Har profile par rule check karo, sirf default par nahi
+        reason = profile_block_reason(request.user, profile)
+        if reason:
+            raise APIError(reason, status_code=403)
         profile.delete()
         return Response({'message': 'Profile deleted. Users using it now have no profile.'}, status=status.HTTP_200_OK)
-
 # ==========================================
 # CLIENT VIEWS (APIView)
 # ==========================================
@@ -746,7 +756,7 @@ class ProjectDetailView(APIView):
             if remove_ids:
                 if not isinstance(remove_ids, list):
                     remove_ids = [remove_ids]
-                remove_ids = [i for i in remove_ids if str(i).isdigit()]
+                remove_ids = [i for i in remove_ids if str(i).isdecimal()]
                 if project.attachments.filter(id__in=remove_ids).exclude(uploaded_by=request.user).exists():
                     raise APIError('You can only remove attachments that you uploaded.', status_code=403)
         if 'assigned_manager' in data and project.assigned_manager_id and \
@@ -921,7 +931,7 @@ class TaskListView(APIView):
             assigned = request.query_params.get('assigned_to')
             if assigned == 'me':
                 assigned = str(request.user.id)
-            if assigned and assigned.isdigit():
+            if assigned and assigned.isdecimal():
                 tasks = tasks.filter(developer_assignments__developer_id=assigned,
                           developer_assignments__is_active=True)
 
@@ -1088,7 +1098,8 @@ class TaskCommentDetailView(APIView):
     permission_classes = [IsAuthenticated, IsNotClient]
 
     def get_object(self, pk):
-        return fetch_visible(TaskComment, TaskComment.objects.filter(task__in=visible_tasks(self.request.user)),pk, 'Comment')
+        comments = TaskComment.objects.filter(task__in=visible_tasks(self.request.user), task__is_active=True)
+        return fetch_visible(TaskComment, comments, pk, 'Comment')
 
     def get(self, request, pk):
         comment = self.get_object(pk)
@@ -1427,6 +1438,13 @@ class ProjectTeamLeaderView(APIView):
         log_activity(request.user, 'updated', f"Removed Team Leader {_person(leader)['name']}", project=project)
         return Response({'message': 'Team Leader removed. Tasks are not deleted.'})
 
+class ProjectTeamLeaderListView(ProjectTeamLeaderView):
+    http_method_names = ['get', 'post', 'options']
+
+
+class ProjectTeamLeaderRemoveView(ProjectTeamLeaderView):
+    http_method_names = ['delete', 'options']
+
 class ProjectDeveloperView(APIView):
     """
     GET   /api/projects/<id>/developers/  -> Developers of the project
@@ -1478,7 +1496,7 @@ class ProjectDeveloperView(APIView):
 
         removed = []
         for uid in remove:
-            if not str(uid).isdigit():
+            if not str(uid).isdecimal():
                 errors.append(f'{uid}: Invalid id.')
                 continue
             row = project.developer_assignments.filter(developer_id=int(uid), is_active=True).first()
@@ -1610,7 +1628,14 @@ class TaskDeveloperAssignView(APIView):
                      project=task.project, task=task)
         return Response({'message': 'Developer removed.', 'id': user_id})
 
-SUBTASK_CREATE_ROLES = TASK_CREATE_ROLES   # jo Task bana sakta hai, wahi SubTask bhi bana sakta hai
+class TaskDeveloperListView(TaskDeveloperAssignView):
+    http_method_names = ['get', 'post', 'options']
+
+
+class TaskDeveloperRemoveView(TaskDeveloperAssignView):
+    http_method_names = ['delete', 'options']
+
+SUBTASK_CREATE_ROLES = TASK_CREATE_ROLES    
 
 def can_manage_subtasks(user):
     return role_of(user) in SUBTASK_CREATE_ROLES
@@ -1653,7 +1678,7 @@ class SubTaskListCreateView(APIView):
         dev = request.query_params.get('assigned_developer')
         if dev == 'me':
             dev = str(request.user.id)
-        if dev and dev.isdigit():
+        if dev and dev.isdecimal():
             subtasks = subtasks.filter(assigned_developer_id=dev)
 
         paginator = PageNumberPagination()
@@ -1791,7 +1816,7 @@ class SubTaskListView(APIView):
         dev = request.query_params.get('assigned_developer')
         if dev == 'me':
             dev = str(request.user.id)
-        if dev and dev.isdigit():
+        if dev and dev.isdecimal():
             subtasks = subtasks.filter(assigned_developer_id=dev)
 
         paginator = PageNumberPagination()
@@ -2005,7 +2030,7 @@ class TaskAttachmentDetailView(APIView):
     permission_classes = [IsAuthenticated, IsNotClient]
 
     def delete(self, request, pk):
-        attachment = (TaskAttachment.objects.filter(pk=pk, task__in=visible_tasks(request.user))
+        attachment = (TaskAttachment.objects.filter(pk=pk, task__in=visible_tasks(request.user), task__is_active=True)
                       .select_related('task__project').first())
         if attachment is None:
             raise APIError(f'Attachment with id {pk} is not available, or you do not have access to it.',
@@ -2264,24 +2289,29 @@ BULK_ASSIGN_FIELDS = {
 }
 
 
-# Rules wahi hain jo alag assign API mein hain. Sirf jodta hai, purane assigned log nahi hatte
 def bulk_assign(user, model_name, instance, data):
     role = role_of(user)
     if set(data) - BULK_ASSIGN_FIELDS[model_name]:
         return [], ['Send assignment fields separately from other fields.']
+
+    if 'team_leaders' in data and role not in TEAM_VIEW_ROLES:
+        return [], ['Only a Super Admin, Admin or the project Manager can assign Team Leaders.']
+    if 'developers' in data and role not in ('Super Admin', 'Admin', 'Manager', 'Team Leader'):
+        return [], ['You are not allowed to manage Developers on this project.']
+    if model_name == 'Project':
+        if role == 'Manager' and instance.assigned_manager_id != user.id:
+            return [], ['You are not the Manager of this project.']
+        if role == 'Team Leader' and not instance.team_leader_assignments.filter(
+                team_leader=user, is_active=True).exists():
+            return [], ['You are not assigned to this project as Team Leader.']
+    elif not can_modify_task(user, instance):
+        return [], ['You are not allowed to manage Developers on this task.']
 
     visible = visible_projects(user) if model_name == 'Project' else visible_tasks(user)
     if not visible.filter(pk=instance.pk).exists():
         return [], [f'{model_name} not found.']
     if is_deleted(instance):
         return [], [f'{model_name} is not available. It has been deleted.']
-
-    if model_name == 'ProjectTask' and not can_modify_task(user, instance):
-        return [], ['You are not allowed to manage Developers on this task.']
-    if 'team_leaders' in data and role not in TEAM_VIEW_ROLES:
-        return [], ['Only a Super Admin, Admin or the project Manager can assign Team Leaders.']
-    if 'developers' in data and role not in ('Super Admin', 'Admin', 'Manager', 'Team Leader'):
-        return [], ['You are not allowed to manage Developers on this project.']
 
     done, problems = [], []
     for field, value in data.items():
@@ -2359,7 +2389,7 @@ class BulkUpdateView(APIView):
         updated, unchanged, errors = [], [], []
 
         for obj_id, item_data in pairs:
-            instance = model.objects.filter(pk=obj_id).first() if str(obj_id).isdigit() else None
+            instance = model.objects.filter(pk=obj_id).first() if str(obj_id).isdecimal() else None
             if not instance:
                 errors.append({'id': obj_id, 'error': f'{model_name} not found.'})
                 continue
@@ -2376,7 +2406,12 @@ class BulkUpdateView(APIView):
                 continue
 
             # Default Profile / status change nahi hoga
-            if getattr(instance, 'is_default', False):
+            if model_name == 'Profile':
+                reason = profile_block_reason(request.user, instance)
+                if reason:
+                    errors.append({'id': obj_id, 'error': reason})
+                    continue
+            elif getattr(instance, 'is_default', False):
                 errors.append({'id': obj_id, 'error': 'Default records cannot be updated.'})
                 continue
 
@@ -2464,7 +2499,7 @@ class BulkDeleteView(APIView):
         deleted, errors = [], []
 
         for obj_id in ids:
-            instance = model.objects.filter(pk=obj_id).first() if str(obj_id).isdigit() else None
+            instance = model.objects.filter(pk=obj_id).first() if str(obj_id).isdecimal() else None
             if not instance:
                 errors.append({'id': obj_id, 'error': f'{model_name} not found.'})
                 continue
@@ -2481,7 +2516,12 @@ class BulkDeleteView(APIView):
                 if hard and role_of(request.user) not in HARD_DELETE_ROLES:
                     errors.append({'id': obj_id, 'error': 'Only a Super Admin can permanently delete this record.'})
                     continue
-                if model_name in HARD_DELETE_ONLY_MODELS and instance.is_default:
+                if model_name == 'Profile':
+                    reason = profile_block_reason(request.user, instance)
+                    if reason:
+                        errors.append({'id': obj_id, 'error': reason})
+                        continue
+                if model_name == 'LookupValue' and instance.is_default:
                     errors.append({'id': obj_id, 'error': 'Default records cannot be deleted.'})
                     continue
                 try:

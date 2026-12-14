@@ -51,6 +51,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'users.middleware.ApiSafetyMiddleware',
 ]
 
 ROOT_URLCONF = 'config.urls'
@@ -150,7 +151,13 @@ REST_FRAMEWORK = {
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 10,
     'EXCEPTION_HANDLER': 'users.exceptions.custom_exception_handler',
+    'DEFAULT_PARSER_CLASSES': [
+        'users.parsers.ObjectOnlyJSONParser',
+        'rest_framework.parsers.FormParser',
+        'rest_framework.parsers.MultiPartParser',
+    ],
 }
+APPEND_SLASH = False
 
 
 SIMPLE_JWT = {

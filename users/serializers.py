@@ -90,7 +90,7 @@ def validate_digits_only(value, label, exact_len=None, min_len=None, max_len=Non
         if required:
             raise serializers.ValidationError(f'{label} is required.')
         return value
-    if not value.isdigit():
+    if not value.isdecimal():
         raise serializers.ValidationError(f'{label} must contain only digits.')
     if exact_len and len(value) != exact_len:
         raise serializers.ValidationError(f'{label} must be exactly {exact_len} digits.')
@@ -148,7 +148,7 @@ class DynamicProfileField(serializers.SlugRelatedField):
         if isinstance(data, bool) or not isinstance(data, (str, int, float)):
             raise serializers.ValidationError('Profile must be a profile id or a profile name.')
 
-        if isinstance(data, int) or (isinstance(data, str) and data.strip().isdigit()):
+        if isinstance(data, int) or (isinstance(data, str) and data.strip().isdecimal()):
             profile = Profile.objects.filter(pk=int(data)).first()
             if not profile:
                 raise serializers.ValidationError(
@@ -188,7 +188,7 @@ class LookupField(serializers.SlugRelatedField):
         if isinstance(data, bool):
             raise serializers.ValidationError('Value must be text or a lookup id, for example "In Progress" or 3.')
 
-        if isinstance(data, int) or (isinstance(data, str) and data.strip().isdigit()):
+        if isinstance(data, int) or (isinstance(data, str) and data.strip().isdecimal()):
             obj = self.get_queryset().filter(pk=int(data)).first()
             if not obj:
                 raise serializers.ValidationError(
@@ -274,7 +274,7 @@ def _item_id(item, field):
     raw = item.get('id')
     if raw in (None, ''):
         return None
-    if isinstance(raw, bool) or not str(raw).isdigit():
+    if isinstance(raw, bool) or not str(raw).isdecimal():
         _err(field, 'Invalid id.')
     return int(raw)
 
@@ -294,7 +294,7 @@ def _clean_value(ctype, value):
             django_validate_email(value)
         except DjangoValidationError:
             _err('communications', 'Enter a valid email address.')
-    elif not value.isdigit() or len(value) != 10:
+    elif not value.isdecimal() or len(value) != 10:
         _err('communications', 'Phone number must be exactly 10 digits.')
     return value
 
@@ -1026,7 +1026,7 @@ class ClientSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
 class ManagerRelatedField(serializers.PrimaryKeyRelatedField):
     """Accepts only a unique value: user ID (24) or email (manager@example.com)."""
     def to_internal_value(self, data):
-        if isinstance(data, int) or (isinstance(data, str) and data.isdigit()):
+        if isinstance(data, int) or (isinstance(data, str) and data.isdecimal()):
             try:
                 return self.get_queryset().get(pk=int(data))
             except User.DoesNotExist:
@@ -1043,7 +1043,7 @@ class ManagerRelatedField(serializers.PrimaryKeyRelatedField):
 class ClientRelatedField(serializers.PrimaryKeyRelatedField):          # old client class 
     """Accepts only a unique value: client ID (7) or client email (client@example.com)."""
     def to_internal_value(self, data):
-        if isinstance(data, int) or (isinstance(data, str) and data.isdigit()):
+        if isinstance(data, int) or (isinstance(data, str) and data.isdecimal()):
             try:
                 return self.get_queryset().get(pk=int(data))
             except Client.DoesNotExist:
@@ -1311,7 +1311,7 @@ class TeamLeaderAssignSerializer(serializers.Serializer):
     team_leaders = serializers.ListField(
         child=ManagerRelatedField(queryset=User.objects.all()),
         allow_empty=False,
-        error_messages={'required': 'team_leaders is required, for example {"team_leaders": [9]}.',
+        error_messages={'required': 'team_leaders is required, for example {{"team_leaders": [9]}}.',
                         'empty': 'Send at least one Team Leader id or email.'})
 
     def validate_team_leaders(self, users):
@@ -1329,7 +1329,7 @@ class DeveloperAssignSerializer(serializers.Serializer):
     developers = serializers.ListField(
         child=ManagerRelatedField(queryset=User.objects.all()),
         allow_empty=False,
-        error_messages={'required': 'developers is required, for example {"developers": [9]}.',
+        error_messages={'required': 'developers is required, for example {{"developers": [9]}}.',
                         'empty': 'Send at least one Developer id or email.'})
 
     def validate_developers(self, users):
@@ -1579,7 +1579,12 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
 
     def to_representation(self, instance):
         ret = super().to_representation(instance)
-        ret['project'] = {"id": instance.project.id, "title": instance.project.title}
+        project = instance.project
+        ret['project'] = {"id": project.id, "title": project.title}
+        # Client ko staff ki details nahi dikhani
+        if not _is_client(self):
+            ret['project']['created_by'] = _user_summary(project.created_by)    # Super Admin / Admin, role ke saath
+            ret['project']['manager'] = _user_summary(project.assigned_manager)  # abhi kaun sambhal raha hai
         ret['status'] = {'id': instance.status_id, 'name': instance.status.name} if instance.status else None
         ret['assigned_to'] = [_user_summary(a.developer) for a in
                               instance.developer_assignments.filter(is_active=True).select_related('developer')]
