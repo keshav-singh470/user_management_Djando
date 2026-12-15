@@ -144,6 +144,83 @@ def apply_search(queryset, search, fields):
         queryset = queryset.filter(q)
     return queryset
 
+def check_put(request, fields):
+    """PUT me saari fields honi chahiye."""
+    missing = [f for f in fields if f not in request.data]
+    if missing:
+        raise APIError(f"PUT also needs: {', '.join(missing)}.")
+
+
+def update_response(before, after):
+    """Purana aur naya data milata hai, phir message deta hai."""
+    old, new = dict(before), dict(after)
+    for key in ('modified_at', 'modified_by', 'warnings'):   # inka badalna nahi ginte
+        old.pop(key, None)
+        new.pop(key, None)
+    if old == new:
+        transaction.set_rollback(True)                       # kuch save mat karo
+        return Response({'message': 'No changes detected. Data is already up to date.', **before})
+    return Response({'message': 'Updated successfully.', **after})
+
+
+def fill_for_put(data):
+    """User PUT: jo optional field nahi aayi, use khaali karo."""
+    if not str(data.get('first_name') or '').strip():
+        raise APIError('first_name is required for PUT.')
+    data.setdefault('last_name', '')
+    empty = '' if hasattr(data, 'getlist') else None         # form-data me '', JSON me null
+    for field in ('date_of_birth', 'gender', 'nationality', 'blood_group', 'emergency_contact_name',
+                  'emergency_contact_number', 'emergency_contact_relationship'):
+        data.setdefault(field, empty)
+
+
+def put_replace(user, saved, actor):
+    """User PUT: jo phone/email/address payload me nahi, wo hat jata hai (soft delete)."""
+    removed = {'is_active': False, 'is_primary': False,
+               'deleted_at': timezone.now(), 'deleted_by': actor}
+
+    for ctype in ('email', 'phone'):
+        rows = [r for r in saved.get('communications', [])
+                if r['contact_type'] == ctype and not r['remove']]
+        if ctype == 'email' and not rows:
+            continue                                         # email kabhi khaali nahi hoga
+        ids = [r['id'] for r in rows if r['id']]
+        values = [r['value'] for r in rows if 'value' in r]
+        user.communications.filter(contact_type=ctype, is_active=True).exclude(
+            Q(pk__in=ids) | Q(value__in=values)).update(**removed)
+
+    keep = []
+    for r in saved.get('addresses', []):
+        found = user.addresses.filter(is_active=True)
+        if r['id']:
+            found = found.filter(pk=r['id'])
+        else:
+            found = found.filter(address_line1=r['values'].get('address_line1'),
+                                 zip_code=r['values'].get('zip_code'))
+        keep += found.values_list('id', flat=True)
+    user.addresses.filter(is_active=True).exclude(pk__in=keep).update(**removed)
+
+    if not user.communications.filter(contact_type='phone', is_active=True).exists():
+        user.phone = None
+    apply_communications(user, [], actor)                    # naya primary set karta hai
+    apply_addresses(user, [], actor)
+
+
+def check_sa_created_user(request, target, data):
+    """Super Admin ke banaye user ka email/profile sirf Super Admin badlega."""
+    creator = target.created_by
+    if role_of(request.user) == 'Super Admin' or not creator or role_of(creator) != 'Super Admin':
+        return
+    if 'profiles' in data and data['profiles'] != target.profiles:
+        raise APIError("Only a Super Admin can change this user's profile.", status_code=403)
+    for row in data.get('communications', []):
+        if row['contact_type'] != 'email':
+            continue
+        old = target.communications.filter(pk=row['id']).first() if row['id'] else None
+        if (not old or row['remove'] or row.get('value', old.value) != old.value
+                or (row['is_primary'] and not old.is_primary)):
+            raise APIError("Only a Super Admin can change this user's email.", status_code=403)
+
 # ==========================================
 # USER VIEWS (APIView)
 # ==========================================
@@ -225,7 +302,7 @@ class UserDetailView(APIView):
         
         if 'password' in request.data:
             raise APIError('Password cannot be updated here.')
-
+        before = dict(UserSerializer(user).data)
         current = user.is_active and user.status == 'Active'
         wanted = None
         if 'is_active' in request.data:
@@ -268,7 +345,9 @@ class UserDetailView(APIView):
             if not wanted:
                 return Response({'message': 'User has been successfully deleted.'})
 
-        if data:
+        if data or request.method == 'PUT':
+            if request.method == 'PUT':
+                fill_for_put(data)
             serializer = UserSerializer(user, data=data, partial=True)
             serializer.is_valid(raise_exception=True)
             if role_of(request.user) not in ('Super Admin', 'Admin'):
@@ -276,9 +355,12 @@ class UserDetailView(APIView):
                 if 'profiles' in serializer.validated_data or any(r['contact_type'] == 'email' for r in rows):
                     raise APIError('You do not have permission to update: email, profile.', status_code=403)
             check_profile_assignable(request, serializer.validated_data.get('profiles'))
+            check_sa_created_user(request, user, serializer.validated_data)
             serializer.save(modified_by=request.user)
+            if request.method == 'PUT':
+                put_replace(user, serializer.validated_data, request.user)
 
-        return Response(UserSerializer(user).data)
+        return update_response(before, UserSerializer(user).data)
 
     def put(self, request, pk):
         return self.patch(request, pk)
@@ -397,10 +479,15 @@ class MeView(APIView):
                     raise APIError('You do not have permission to update: email.', status_code=403)
         if not data:
             raise APIError('Nothing to update.')
+        before = dict(UserSerializer(request.user).data)
+        if request.method == 'PUT':
+            fill_for_put(data)
         serializer = UserSerializer(request.user, data=data, partial=True)
         serializer.is_valid(raise_exception=True)
         user = serializer.save(modified_by=request.user)
-        return Response(UserSerializer(user).data)
+        if request.method == 'PUT':
+            put_replace(user, serializer.validated_data, request.user)
+        return update_response(before, UserSerializer(user).data)
 
     def put(self, request):
         return self.patch(request)
@@ -533,20 +620,20 @@ class ProfileDetailView(APIView):
         profile = self.get_object(pk)
         return Response(ProfileSerializer(profile).data)
 
+    @transaction.atomic
     def patch(self, request, pk):
         profile = self.get_object(pk)
-        if not profile:
-            raise APIError('Profile not found.', status_code=404)
-        if profile.is_default:
-            reason = profile_block_reason(request.user, profile)
-            if reason:
-                raise APIError(reason, status_code=403)
+        reason = profile_block_reason(request.user, profile)    
+        if reason:
+            raise APIError(reason, status_code=403)
+        before = dict(ProfileSerializer(profile).data)
         serializer = ProfileSerializer(profile, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save(modified_by=request.user)
-        return Response(serializer.data)
+        return update_response(before, serializer.data)
 
     def put(self, request, pk):
+        check_put(request, ['name'])
         return self.patch(request, pk)
 
     def delete(self, request, pk):
@@ -733,6 +820,7 @@ class ProjectDetailView(APIView):
         power = project_power(request.user, project)
         if power is None:
             raise APIError('Project not found.', status_code=404)
+        old_data = dict(ProjectSerializer(project, context={'request': request, 'include_attachments': True}).data)
         is_active = _parse_bool(request.data.get('is_active')) if 'is_active' in request.data else None
 
         if not project.is_active and is_active is not True:
@@ -788,10 +876,12 @@ class ProjectDetailView(APIView):
                 log_activity(request.user, 'updated',
                              f'Updated project "{project.title}": ' + '; '.join(changes), project=project)
 
-        return Response(ProjectSerializer(
-            project, context={'request': request, 'include_attachments': True}).data)
+        after = ProjectSerializer(project, context={'request': request, 'include_attachments': True}).data
+        return update_response(old_data, after)
 
     def put(self, request, pk):
+        check_put(request, ['title', 'type', 'status', 'client', 'assigned_manager',
+                            'date_of_completion', 'description'])
         return self.patch(request, pk)
 
 # ==========================================
@@ -999,7 +1089,7 @@ class ProjectTaskDetailView(APIView):
         is_manager = can_modify_task(request.user, task)
         if not (is_assignee or is_manager):
             raise APIError('You are not allowed to update this task.', status_code=403)
-
+        before = dict(ProjectTaskSerializer(task, context={'request': request, 'include_comments': True}).data)
         is_active = _parse_bool(request.data.get('is_active')) if 'is_active' in request.data else None
         data = request.data.copy()
         data.pop('is_active', None)
@@ -1045,9 +1135,12 @@ class ProjectTaskDetailView(APIView):
                 log_activity(request.user, 'updated', f'Updated task "{task.title}": ' + '; '.join(changes),
                              project=task.project, task=task)
 
-        return Response(ProjectTaskSerializer(task, context={'request': request, 'include_comments': True}).data)
+        after = ProjectTaskSerializer(task, context={'request': request, 'include_comments': True}).data
+        return update_response(before, after)
 
     def put(self, request, pk, project_id=None):
+        check_put(request, ['title', 'description', 'status', 'priority', 'start_date',
+                            'deadline_date', 'estimated_hours'])
         return self.patch(request, pk, project_id)
      
 # ==========================================
@@ -1113,12 +1206,14 @@ class TaskCommentDetailView(APIView):
             return Response({'error': 'Comment not found'}, status=status.HTTP_404_NOT_FOUND)
         if comment.user_id != request.user.id:
             return Response({'error': 'Only the author can edit this comment.'}, status=status.HTTP_403_FORBIDDEN)
+        before = dict(TaskCommentSerializer(comment).data)
         serializer = TaskCommentSerializer(comment, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save(modified_by=request.user)
-        return Response(serializer.data)
+        return update_response(before, serializer.data)
 
     def put(self, request, pk):
+        check_put(request, ['comment'])
         return self.patch(request, pk)
 
     def delete(self, request, pk):
@@ -1182,12 +1277,14 @@ class LookupDetailView(APIView):
         if value.is_default:
             raise APIError('Default value cannot be updated.', status_code=403,
                            hint='Only values you added yourself can be renamed or deleted.')
+        before = dict(LookupValueSerializer(value).data)
         serializer = LookupValueSerializer(value, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save(modified_by=request.user)
-        return Response(serializer.data)
+        return update_response(before, serializer.data)
 
     def put(self, request, pk):
+        check_put(request, ['category', 'name'])
         return self.patch(request, pk)
 
     def delete(self, request, pk):
@@ -1729,7 +1826,7 @@ class SubTaskDetailView(APIView):
         is_manager = can_modify_subtask(request.user, subtask)
         if not (is_assignee or is_manager):
             raise APIError('You are not allowed to update this sub-task.', status_code=403)
-
+        before = dict(SubTaskSerializer(subtask).data)
         is_active = _parse_bool(request.data.get('is_active')) if 'is_active' in request.data else None
         data = request.data.copy()
         data.pop('is_active', None)
@@ -1772,9 +1869,10 @@ class SubTaskDetailView(APIView):
             serializer.is_valid(raise_exception=True)
             subtask = serializer.save(modified_by=request.user)
 
-        return Response(SubTaskSerializer(subtask).data)
+        return update_response(before, SubTaskSerializer(subtask).data)
     
     def put(self, request, pk, task_id=None):
+        check_put(request, ['title', 'description', 'status', 'assigned_developer', 'deadline_date'])
         return self.patch(request, pk, task_id)
 
 class SubTaskListView(APIView):
@@ -2457,6 +2555,11 @@ class BulkUpdateView(APIView):
                 allowed = PROTECTED_PROFILES.get(new_profile.name) if new_profile else None
                 if allowed and role not in allowed:
                     errors.append({'id': obj_id, 'error': "You don't have permission to assign this profile."})
+                    continue
+
+                creator = instance.created_by
+                if new_profile and role != 'Super Admin' and creator and role_of(creator) == 'Super Admin':
+                    errors.append({'id': obj_id, 'error': "Only a Super Admin can change this user's profile."})
                     continue
                 
             serializer.save(**extra)

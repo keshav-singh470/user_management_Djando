@@ -312,6 +312,11 @@ def clean_communications(items, user=None):
         cid = _item_id(item, 'communications')
         remove = _flag(item, 'remove', 'communications')
         primary = _flag(item, 'is_primary', 'communications')
+        if not cid and user and not remove:
+            same = user.communications.filter(
+                contact_type=item.get('contact_type'),
+                value__iexact=str(item.get('value') or '').strip(), is_active=True).first()
+            cid = same.id if same else None
         if cid:
             existing = user.communications.filter(pk=cid, is_active=True).first() if user else None
             if not existing:
@@ -432,6 +437,11 @@ def clean_addresses(items, user=None):
         aid = _item_id(item, 'addresses')
         remove = _flag(item, 'remove', 'addresses')
         primary = _flag(item, 'is_primary', 'addresses')
+        if not aid and user and not remove:
+            same = user.addresses.filter(
+                address_line1__iexact=str(item.get('address_line1') or '').strip(),
+                zip_code=str(item.get('zip_code') or '').strip(), is_active=True).first()
+            aid = same.id if same else None
         if aid:
             if not (user and user.addresses.filter(pk=aid, is_active=True).exists()):
                 _err('addresses', 'Address not found for this user.')
@@ -1192,7 +1202,7 @@ class ProjectSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
         if user is None:
             return user
         if self.instance and self.instance.assigned_manager_id == user.id:
-            raise serializers.ValidationError('This manager is already assigned to the project.')
+            return user
         if not user.is_active or user.status != 'Active':
             raise serializers.ValidationError('This user is inactive.')
         role = user.profiles.name if user.profiles else None
