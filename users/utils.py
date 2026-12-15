@@ -5,6 +5,9 @@ from django.core.cache import cache
 from django.core.mail import send_mail
 from rest_framework import serializers
 import logging
+import os
+from .exceptions import APIError
+OTP_MAX_WRONG = 5      
 logger = logging.getLogger(__name__)
 OTP_MAX_REQUESTS = 3
 OTP_WINDOW_SECONDS = 12 * 60 * 60  # 12 hours = 43200 seconds
@@ -51,11 +54,13 @@ def otp_key(user, purpose):
 
 def create_and_send_otp(user, purpose):
     code = f'{secrets.randbelow(10**6):06d}'
-    print(f"[TESTING OTP]: {code}")
+    if settings.DEBUG or os.getenv('SHOW_OTP') == 'True':    
+        print(f"[TESTING OTP]: {code}")
     
     # The hashed OTP is stored in the cache and is automatically deleted after it expires.
     # When a new OTP is generated, it overwrites the previous OTP.
     cache.set(otp_key(user, purpose), make_password(code), timeout=settings.OTP_EXPIRY_MINUTES * 60)
+    cache.delete(f'otp_fail:{purpose}:{user.id}')
     
     try:
         send_mail(
@@ -71,10 +76,22 @@ def create_and_send_otp(user, purpose):
 
 def verify_otp(user, code, purpose):
     key = otp_key(user, purpose)
+    fail_key = f'otp_fail:{purpose}:{user.id}'           
     hashed_code = cache.get(key)
-    if not hashed_code or not check_password(code, hashed_code):
+    if not hashed_code:
+        return False                                     
+
+    if not check_password(code, hashed_code):
+        fails = cache.get(fail_key, 0) + 1
+        cache.set(fail_key, fails, timeout=settings.OTP_EXPIRY_MINUTES * 60)
+        if fails >= OTP_MAX_WRONG:
+            cache.delete(key)                             
+            cache.delete(fail_key)
+            raise APIError('Too many wrong attempts. This OTP is no longer valid. Please request a new OTP.')
         return False
-    cache.delete(key)   # OTP is deleted after it is used once
+
+    cache.delete(key)                                     
+    cache.delete(fail_key)
     return True
 
 def _full_name(user):

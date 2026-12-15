@@ -1,10 +1,11 @@
 import logging
 
 from django.conf import settings
-from django.db import IntegrityError
+from django.db import DataError, IntegrityError
 from rest_framework import exceptions, status
 from rest_framework.response import Response
 from rest_framework.views import exception_handler
+from django.core.exceptions import ValidationError as DjangoValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,22 @@ def _text(detail):
         detail = detail.get('detail', detail)
     return str(detail)
 
+def _first_error(errors):
+    """Nested dict/list me se pehla readable error message nikalta hai."""
+    if isinstance(errors, dict):
+        for value in errors.values():
+            found = _first_error(value)
+            if found:
+                return found
+    elif isinstance(errors, (list, tuple)):
+        for item in errors:
+            found = _first_error(item)
+            if found:
+                return found
+    elif errors:
+        return str(errors)
+    return None
+
 
 def custom_exception_handler(exc, context):
     view = context.get('view')
@@ -39,6 +56,12 @@ def custom_exception_handler(exc, context):
 
     # ---- Not handled by DRF: database error or code bug ----
     if response is None:
+         
+        if isinstance(exc, (DataError, RecursionError)):
+            return Response({
+                'success': False, 'status_code': 400,
+                'message': 'The request has invalid characters or invalid data. Check what you sent.',
+            }, status=status.HTTP_400_BAD_REQUEST)
         if isinstance(exc, IntegrityError):
             return Response({
                 'success': False, 'status_code': 409,
@@ -62,7 +85,7 @@ def custom_exception_handler(exc, context):
 
     elif isinstance(exc, exceptions.ValidationError):
         errors = original if isinstance(original, dict) else {'non_field_errors': original}
-        body['message'] = 'Validation failed.'
+        body['message'] = _first_error(errors) or 'Validation failed.'
         body['errors'] = errors
 
     elif code == 401:

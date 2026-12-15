@@ -379,7 +379,7 @@ class UserSetPasswordView(APIView):
     permission_classes = [PasswordResetPermission]
 
     def post(self, request, pk):
-        user = fetch_active(User, pk, 'User', f'PUT /api/users/{pk}/restore/')
+        user = fetch_visible(User, visible_users(request.user), pk, 'User')
         if not user:
             raise APIError('User not found.', status_code=404)
         check_not_self(request, user, 'reset the password of')
@@ -705,7 +705,7 @@ class ClientDetailView(APIView):
 
     def patch(self, request, pk):
         if wants_deactivate(request) or str(request.data.get('status', '')).lower() == 'inactive':
-            return self.delete(request, pk)
+            raise APIError('Client delete is not available yet.')
         client = self.get_object(pk)
         if not client:
             return Response({'error': 'Client not found'}, status=status.HTTP_404_NOT_FOUND)
@@ -981,8 +981,8 @@ class ProjectTaskListCreateView(APIView):
 
     def post(self, request, project_id):
         if not can_manage_tasks(request.user):
-            return Response({'error': "Only a Super Admin, Admin, Manager or Team Leader can create a project task."},
-                            status=status.HTTP_403_FORBIDDEN)
+            raise APIError("Only a Super Admin, Admin, Manager or Team Leader can create a project task.",
+                           status_code=403)
         project = self.get_project(project_id)
         if not project:
             return Response({'error': 'Project not found'}, status=status.HTTP_404_NOT_FOUND)
@@ -1089,7 +1089,7 @@ class ProjectTaskDetailView(APIView):
         is_manager = can_modify_task(request.user, task)
         if not (is_assignee or is_manager):
             raise APIError('You are not allowed to update this task.', status_code=403)
-        before = dict(ProjectTaskSerializer(task, context={'request': request, 'include_comments': True}).data)
+        old_data = dict(ProjectTaskSerializer(task, context={'request': request, 'include_comments': True}).data)
         is_active = _parse_bool(request.data.get('is_active')) if 'is_active' in request.data else None
         data = request.data.copy()
         data.pop('is_active', None)
@@ -1136,7 +1136,7 @@ class ProjectTaskDetailView(APIView):
                              project=task.project, task=task)
 
         after = ProjectTaskSerializer(task, context={'request': request, 'include_comments': True}).data
-        return update_response(before, after)
+        return update_response(old_data, after)
 
     def put(self, request, pk, project_id=None):
         check_put(request, ['title', 'description', 'status', 'priority', 'start_date',
@@ -1174,7 +1174,7 @@ class TaskCommentListCreateView(APIView):
             return Response({'error': 'Task not found'}, status=status.HTTP_404_NOT_FOUND)
         # 'Only Manager, Team Leader and Developer can comment.
         if not can_comment(request.user):
-            return Response({'error': 'You are not allowed to comment on this task.'}, status=status.HTTP_403_FORBIDDEN)
+            raise APIError('You are not allowed to comment on this task.', status_code=403)
         serializer = TaskCommentSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         comment = serializer.save(task=task, user=request.user, created_by=request.user)
@@ -1200,12 +1200,13 @@ class TaskCommentDetailView(APIView):
             return Response({'error': 'Comment not found'}, status=status.HTTP_404_NOT_FOUND)
         return Response(TaskCommentSerializer(comment).data)
 
+    @transaction.atomic
     def patch(self, request, pk):
         comment = self.get_object(pk)
         if not comment:
             return Response({'error': 'Comment not found'}, status=status.HTTP_404_NOT_FOUND)
         if comment.user_id != request.user.id:
-            return Response({'error': 'Only the author can edit this comment.'}, status=status.HTTP_403_FORBIDDEN)
+            raise APIError('Only the author can edit this comment.', status_code=403)
         before = dict(TaskCommentSerializer(comment).data)
         serializer = TaskCommentSerializer(comment, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
@@ -1219,7 +1220,7 @@ class TaskCommentDetailView(APIView):
     def delete(self, request, pk):
         comment = self.get_object(pk)
         if comment.user_id != request.user.id and role_of(request.user) not in COMMENT_MODERATOR_ROLES:
-            return Response({'error': 'You are not allowed to delete this comment.'}, status=status.HTTP_403_FORBIDDEN)
+            raise APIError('You are not allowed to delete this comment.', status_code=403)
         task = comment.task
         comment.delete()
         log_activity(request.user, 'deleted', f'Deleted a comment on task "{task.title}"',
@@ -1272,6 +1273,7 @@ class LookupDetailView(APIView):
     def get(self, request, pk):
         return Response(LookupValueSerializer(self.get_object(pk)).data)
 
+    @transaction.atomic
     def patch(self, request, pk):
         value = self.get_object(pk)
         if value.is_default:
@@ -2449,6 +2451,12 @@ def bulk_assign(user, model_name, instance, data):
             done.extend(added)
     return done, problems
 
+def check_ids(ids):
+    """Id sirf poora number hona chahiye (27 ya "27"). Galat ho to poori request 400."""
+    bad = [i for i in ids if not str(i).isdecimal() or int(i) > 2147483647]
+    if bad:
+        raise APIError(f'ids must be whole numbers, for example [1, 2, 3]. Invalid: {bad}.')
+
 class BulkUpdateView(APIView):
     """
     POST /api/bulk/update/
@@ -2481,6 +2489,7 @@ class BulkUpdateView(APIView):
                 raise APIError('data must be a non-empty object.')
             pairs = [(obj_id, data) for obj_id in ids]
 
+        check_ids([obj_id for obj_id, _ in pairs])
         model = BULK_MODELS_MAP[model_name]
         serializer_class = BULK_SERIALIZERS[model_name]
         role = role_of(request.user)
@@ -2566,6 +2575,9 @@ class BulkUpdateView(APIView):
             log_bulk(request.user, 'updated', model_name, obj_id, instance, item_data.keys())
             updated.append(obj_id)
 
+        if not updated and not unchanged and errors and all(
+                e['error'] == f'{model_name} not found.' for e in errors):
+            raise APIError(f'{model_name} not found.', status_code=404)
         if updated:
             message = f'{len(updated)} {model_name} record(s) updated.'
         elif unchanged and not errors:
@@ -2646,6 +2658,9 @@ class BulkDeleteView(APIView):
             permanent = hard or model_name in HARD_DELETE_ONLY_MODELS
             log_bulk(request.user, 'deleted', model_name, obj_id, None if permanent else instance)
             deleted.append(obj_id)
+
+        if not deleted and errors and all(e['error'] == f'{model_name} not found.' for e in errors):
+            raise APIError(f'{model_name} not found.', status_code=404)
 
         return Response({
             'message': (f'{len(deleted)} {model_name} record(s) deleted.' if deleted

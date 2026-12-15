@@ -604,7 +604,7 @@ class UserSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
             'created_at', 'created_by', 'modified_at', 'modified_by',
             'deleted_at', 'deleted_by', 'restored_at', 'restored_by', 'communications', 'addresses',
         ]
-        read_only_fields = ['id', 'created_at', 'modified_at', 'deleted_at', 'restored_at']
+        read_only_fields = ['id', 'created_at', 'modified_at', 'deleted_at', 'restored_at', 'status']
         # We will handle the required validation here instead of in the model.
         extra_kwargs = {
             'email': {
