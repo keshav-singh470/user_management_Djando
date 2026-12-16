@@ -2609,6 +2609,7 @@ class BulkDeleteView(APIView):
             raise APIError(f"'{model_name}' is not a supported model.")
         if not isinstance(ids, list) or not ids:
             raise APIError('ids must be a non-empty list, for example [1, 2, 3].')
+        check_ids(ids)
 
         model = BULK_MODELS_MAP[model_name]
         deleted, errors = [], []
@@ -2646,7 +2647,7 @@ class BulkDeleteView(APIView):
                     continue
             else:
                 if is_deleted(instance):
-                    errors.append({'id': obj_id, 'error': f'{model_name} is not available. It is already deleted.'})
+                    errors.append({'id': obj_id, 'error': f'{model_name} not found.'})
                     continue
                 instance.is_active = False
                 instance.deleted_at = timezone.now()

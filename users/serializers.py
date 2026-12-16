@@ -151,8 +151,7 @@ class DynamicProfileField(serializers.SlugRelatedField):
         if isinstance(data, int) or (isinstance(data, str) and data.strip().isdecimal()):
             profile = Profile.objects.filter(pk=int(data)).first()
             if not profile:
-                raise serializers.ValidationError(
-                    f"Profile with id {data} is not available. You have to create this profile first, then you can use it.")
+                raise serializers.ValidationError(f"Profile with id {data} does not exist.")
             return profile
 
         if not str(data).strip():
@@ -160,8 +159,10 @@ class DynamicProfileField(serializers.SlugRelatedField):
         profile_name = clean_profile_name(data)
         profile = Profile.objects.filter(name__iexact=profile_name).first()
         if not profile:
-            raise serializers.ValidationError(
-                f"Profile '{profile_name}' is not available. You have to create this profile first, then you can use it.")
+            names = list(Profile.objects.values_list('name', flat=True))
+            close = suggest_value(profile_name, names)
+            hint = f" Did you mean '{close}'?" if close else ''
+            raise serializers.ValidationError(f"Profile '{profile_name}' does not exist.{hint}")
         return profile
 
 def suggest_value(value, options):

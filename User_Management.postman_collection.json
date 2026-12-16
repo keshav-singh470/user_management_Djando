@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "Project Management APIs (v7)",
-    "_postman_id": "pm-complete-suite-2026-v7",
+    "name": "Project Management APIs (v9)",
+    "_postman_id": "pm-complete-suite-2026-v9",
     "description": "Project Management API: complete test suite covering every endpoint in config/urls.py and users/urls.py.\nBefore you start: edit admin_email and admin_password in the collection variables (a user with the 'Super Admin' profile). Run the server (python manage.py runserver) and make sure migrations are applied (default Profiles and Lookup values exist).\nRun the whole collection in order (Runner), or folder by folder:\n1. Auth, Change Password, Logout, Health, Schema/Docs, OTP & Error Handling\n2. Setup: creates Manager, Manager Two, Team Leader, Team Leader Two, Developer, Developer Two, Human Resource, and Client users, then logs each in\n3. Users & Admin Set Password (CRUD, filters, PATCH is_active, soft/hard delete, restore, activate, deactivate, change/set password)\n4. Profiles (CRUD & default profile protection)\n5. Lookups (project_type, project_status, task_status, default & in-use protection)\n6. Clients (legacy /api/clients/ CRUD, filters, restore, activate, deactivate, hard delete)\n7. Projects, Team Leaders, Project Team & Project Activity\n8. Tasks (including nested /projects/<id>/tasks/<id>/), Task Developers, SubTasks (including nested /tasks/<id>/subtasks/<id>/), Task Activity, Work Views & Dashboards (/api/dashboard/, /api/dashboard/projects-overview/)\n9. Task Comments & Task Attachments\n10. Access Control (role-based visibility & write permissions)\n11. Bulk Update & Bulk Delete (/api/bulk/update/, /api/bulk/delete/)\n12. Cleanup (optional hard-delete of test projects & test client)\nIds and tokens are saved automatically. Re-runs are fine: users and lookup values that already exist give 400 (accepted), titles use {{$timestamp}}.\nFile upload: tick the disabled file row in 'Create Project - With File' and 'Upload Task Attachment'.\nThrottle: 60/min anonymous, 300/min logged in. Swagger: http://127.0.0.1:8000/api/docs/",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
@@ -33,6 +33,96 @@
     },
     {
       "key": "refresh_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "admin_user_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "admin_user_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "manager3_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "manager3_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tl3_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tl4_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tl5_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tl3_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tl4_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tl5_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "dev3_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "dev4_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "dev5_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "dev6_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "dev3_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "dev4_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "dev5_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "dev6_id",
       "value": "",
       "type": "string"
     },
@@ -1099,7 +1189,82 @@
       "name": "2. Setup - Role Users & Logins",
       "item": [
         {
-          "name": "Create Manager User (saves manager_id)",
+          "name": "Create Admin User (saves admin_user_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Admin\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.admin@example.com\",\n  \"profiles\": \"Admin\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Admin'); }",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set('admin_user_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.admin@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.admin@example.com'); if (u) { pm.collectionVariables.set('admin_user_id', u.id); } }); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Admin User (saves admin_user_token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/auth/login/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"qa.admin@example.com\",\n  \"password\": \"qa.admin@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200 && j.access !== undefined) { pm.collectionVariables.set('admin_user_token', j.access); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Manager 1 (saves manager_id)",
           "request": {
             "method": "POST",
             "header": [
@@ -1139,7 +1304,42 @@
           ]
         },
         {
-          "name": "Create Manager Two User (saves manager2_id)",
+          "name": "Login - Manager 1 (saves manager_token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/auth/login/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"qa.manager@example.com\",\n  \"password\": \"qa.manager@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200 && j.access !== undefined) { pm.collectionVariables.set('manager_token', j.access); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Manager 2 (saves manager2_id)",
           "request": {
             "method": "POST",
             "header": [
@@ -1179,282 +1379,7 @@
           ]
         },
         {
-          "name": "Create Team Leader User (saves tl_id)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"first_name\": \"Team Leader\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.tl@example.com\",\n  \"profiles\": \"Team Leader\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
-                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Team Leader'); }",
-                  "if (pm.response.code === 201) { pm.collectionVariables.set('tl_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.tl@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.tl@example.com'); if (u) { pm.collectionVariables.set('tl_id', u.id); } }); }"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Team Leader Two User (saves tl2_id)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"first_name\": \"Team Leader Two\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.tl2@example.com\",\n  \"profiles\": \"Team Leader\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
-                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Team Leader'); }",
-                  "if (pm.response.code === 201) { pm.collectionVariables.set('tl2_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.tl2@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.tl2@example.com'); if (u) { pm.collectionVariables.set('tl2_id', u.id); } }); }"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Developer User (saves dev_id)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"first_name\": \"Developer\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.dev@example.com\",\n  \"profiles\": \"Developer\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
-                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Developer'); }",
-                  "if (pm.response.code === 201) { pm.collectionVariables.set('dev_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.dev@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.dev@example.com'); if (u) { pm.collectionVariables.set('dev_id', u.id); } }); }"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Developer Two User (saves dev2_id)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"first_name\": \"Developer Two\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.dev2@example.com\",\n  \"profiles\": \"Developer\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
-                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Developer'); }",
-                  "if (pm.response.code === 201) { pm.collectionVariables.set('dev2_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.dev2@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.dev2@example.com'); if (u) { pm.collectionVariables.set('dev2_id', u.id); } }); }"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Human Resource User (saves hr_id)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"first_name\": \"HR\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.hr@example.com\",\n  \"profiles\": \"Human Resource\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
-                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Human Resource'); }",
-                  "if (pm.response.code === 201) { pm.collectionVariables.set('hr_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.hr@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.hr@example.com'); if (u) { pm.collectionVariables.set('hr_id', u.id); } }); }"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Client User (saves client_user_id)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"first_name\": \"Client\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.client@example.com\",\n  \"profiles\": \"Client\",\n  \"company_name\": \"Acme Pvt Ltd\",\n  \"phone\": \"9876543210\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
-                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Client'); }",
-                  "if (pm.response.code === 201) { pm.collectionVariables.set('client_user_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.client@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.client@example.com'); if (u) { pm.collectionVariables.set('client_user_id', u.id); } }); }"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Login - Manager (saves manager_token)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/auth/login/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"qa.manager@example.com\",\n  \"password\": \"qa.manager@123\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-                  "if (pm.response.code === 200 && j.access !== undefined) { pm.collectionVariables.set('manager_token', j.access); }"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Login - Manager Two (saves manager2_token)",
+          "name": "Login - Manager 2 (saves manager2_token)",
           "request": {
             "method": "POST",
             "header": [
@@ -1528,7 +1453,122 @@
           ]
         },
         {
-          "name": "Login - Team Leader (saves team_leader_token)",
+          "name": "Create Manager 3 (saves manager3_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Manager Three\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.manager3@example.com\",\n  \"profiles\": \"Manager\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Manager'); }",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set('manager3_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.manager3@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.manager3@example.com'); if (u) { pm.collectionVariables.set('manager3_id', u.id); } }); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Manager 3 (saves manager3_token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/auth/login/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"qa.manager3@example.com\",\n  \"password\": \"qa.manager3@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200 && j.access !== undefined) { pm.collectionVariables.set('manager3_token', j.access); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Team Leader 1 (saves tl_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Team Leader\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.tl@example.com\",\n  \"profiles\": \"Team Leader\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Team Leader'); }",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set('tl_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.tl@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.tl@example.com'); if (u) { pm.collectionVariables.set('tl_id', u.id); } }); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Team Leader 1 (saves team_leader_token)",
           "request": {
             "method": "POST",
             "header": [
@@ -1563,7 +1603,47 @@
           ]
         },
         {
-          "name": "Login - Team Leader Two (saves tl2_token)",
+          "name": "Create Team Leader 2 (saves tl2_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Team Leader Two\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.tl2@example.com\",\n  \"profiles\": \"Team Leader\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Team Leader'); }",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set('tl2_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.tl2@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.tl2@example.com'); if (u) { pm.collectionVariables.set('tl2_id', u.id); } }); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Team Leader 2 (saves tl2_token)",
           "request": {
             "method": "POST",
             "header": [
@@ -1598,7 +1678,272 @@
           ]
         },
         {
-          "name": "Login - Developer (saves developer_token)",
+          "name": "Create Team Leader 3 (saves tl3_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Team Leader Three\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.tl3@example.com\",\n  \"profiles\": \"Team Leader\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Team Leader'); }",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set('tl3_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.tl3@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.tl3@example.com'); if (u) { pm.collectionVariables.set('tl3_id', u.id); } }); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Team Leader 3 (saves tl3_token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/auth/login/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"qa.tl3@example.com\",\n  \"password\": \"qa.tl3@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200 && j.access !== undefined) { pm.collectionVariables.set('tl3_token', j.access); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Team Leader 4 (saves tl4_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Team Leader Four\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.tl4@example.com\",\n  \"profiles\": \"Team Leader\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Team Leader'); }",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set('tl4_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.tl4@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.tl4@example.com'); if (u) { pm.collectionVariables.set('tl4_id', u.id); } }); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Team Leader 4 (saves tl4_token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/auth/login/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"qa.tl4@example.com\",\n  \"password\": \"qa.tl4@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200 && j.access !== undefined) { pm.collectionVariables.set('tl4_token', j.access); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Team Leader 5 (saves tl5_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Team Leader Five\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.tl5@example.com\",\n  \"profiles\": \"Team Leader\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Team Leader'); }",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set('tl5_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.tl5@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.tl5@example.com'); if (u) { pm.collectionVariables.set('tl5_id', u.id); } }); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Team Leader 5 (saves tl5_token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/auth/login/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"qa.tl5@example.com\",\n  \"password\": \"qa.tl5@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200 && j.access !== undefined) { pm.collectionVariables.set('tl5_token', j.access); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Developer 1 (saves dev_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Developer\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.dev@example.com\",\n  \"profiles\": \"Developer\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Developer'); }",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set('dev_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.dev@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.dev@example.com'); if (u) { pm.collectionVariables.set('dev_id', u.id); } }); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Developer 1 (saves developer_token)",
           "request": {
             "method": "POST",
             "header": [
@@ -1633,7 +1978,47 @@
           ]
         },
         {
-          "name": "Login - Developer Two (saves dev2_token)",
+          "name": "Create Developer 2 (saves dev2_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Developer Two\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.dev2@example.com\",\n  \"profiles\": \"Developer\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Developer'); }",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set('dev2_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.dev2@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.dev2@example.com'); if (u) { pm.collectionVariables.set('dev2_id', u.id); } }); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Developer 2 (saves dev2_token)",
           "request": {
             "method": "POST",
             "header": [
@@ -1662,6 +2047,346 @@
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "if (pm.response.code === 200 && j.access !== undefined) { pm.collectionVariables.set('dev2_token', j.access); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Developer 3 (saves dev3_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Developer Three\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.dev3@example.com\",\n  \"profiles\": \"Developer\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Developer'); }",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set('dev3_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.dev3@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.dev3@example.com'); if (u) { pm.collectionVariables.set('dev3_id', u.id); } }); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Developer 3 (saves dev3_token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/auth/login/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"qa.dev3@example.com\",\n  \"password\": \"qa.dev3@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200 && j.access !== undefined) { pm.collectionVariables.set('dev3_token', j.access); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Developer 4 (saves dev4_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Developer Four\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.dev4@example.com\",\n  \"profiles\": \"Developer\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Developer'); }",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set('dev4_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.dev4@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.dev4@example.com'); if (u) { pm.collectionVariables.set('dev4_id', u.id); } }); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Developer 4 (saves dev4_token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/auth/login/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"qa.dev4@example.com\",\n  \"password\": \"qa.dev4@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200 && j.access !== undefined) { pm.collectionVariables.set('dev4_token', j.access); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Developer 5 (saves dev5_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Developer Five\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.dev5@example.com\",\n  \"profiles\": \"Developer\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Developer'); }",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set('dev5_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.dev5@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.dev5@example.com'); if (u) { pm.collectionVariables.set('dev5_id', u.id); } }); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Developer 5 (saves dev5_token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/auth/login/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"qa.dev5@example.com\",\n  \"password\": \"qa.dev5@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200 && j.access !== undefined) { pm.collectionVariables.set('dev5_token', j.access); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Developer 6 (saves dev6_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Developer Six\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.dev6@example.com\",\n  \"profiles\": \"Developer\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Developer'); }",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set('dev6_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.dev6@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.dev6@example.com'); if (u) { pm.collectionVariables.set('dev6_id', u.id); } }); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Developer 6 (saves dev6_token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/auth/login/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"qa.dev6@example.com\",\n  \"password\": \"qa.dev6@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200 && j.access !== undefined) { pm.collectionVariables.set('dev6_token', j.access); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Human Resource (saves hr_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"HR\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.hr@example.com\",\n  \"profiles\": \"Human Resource\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Human Resource'); }",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set('hr_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.hr@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.hr@example.com'); if (u) { pm.collectionVariables.set('hr_id', u.id); } }); }"
                 ]
               }
             }
@@ -1697,6 +2422,46 @@
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "if (pm.response.code === 200 && j.access !== undefined) { pm.collectionVariables.set('hr_token', j.access); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Client User (saves client_user_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Client\",\n  \"last_name\": \"QA\",\n  \"email\": \"qa.client@example.com\",\n  \"profiles\": \"Client\",\n  \"company_name\": \"Acme Pvt Ltd\",\n  \"phone\": \"9876543210\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is one of [201, 400]', () => pm.expect([201, 400]).to.include(pm.response.code));",
+                  "if (pm.response.code === 201) { pm.expect(j.profiles.name).to.eql('Client'); }",
+                  "if (pm.response.code === 201) { pm.collectionVariables.set('client_user_id', j.id); } else { pm.sendRequest({url: pm.collectionVariables.get('base_url') + '/users/?status=all&search=' + encodeURIComponent('qa.client@example.com'), method: 'GET', header: {Authorization: 'Bearer ' + pm.collectionVariables.get('access_token')}}, (e, r) => { var u = ((r && r.json().results) || []).find(x => x.email === 'qa.client@example.com'); if (u) { pm.collectionVariables.set('client_user_id', u.id); } }); }"
                 ]
               }
             }
@@ -2789,14 +3554,27 @@
         {
           "name": "Restore User (200)",
           "request": {
-            "method": "PUT",
+            "method": "PATCH",
             "header": [
               {
                 "key": "Authorization",
                 "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
-            "url": "{{base_url}}/users/{{spare_user_id}}/restore/"
+            "url": "{{base_url}}/users/{{spare_user_id}}/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "event": [
             {
@@ -2897,7 +3675,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{base_url}}/users/{{spare_user_id}}/deactivate/"
+            "url": "{{base_url}}/users/{{spare_user_id}}/"
           },
           "event": [
             {
@@ -2956,7 +3734,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{base_url}}/users/{{spare_user_id}}/deactivate/"
+            "url": "{{base_url}}/users/{{spare_user_id}}/"
           },
           "event": [
             {
@@ -2981,7 +3759,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{base_url}}/users/{{spare_user_id}}/activate/"
+            "url": "{{base_url}}/users/{{spare_user_id}}/"
           },
           "event": [
             {
@@ -3006,7 +3784,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{base_url}}/users/{{spare_user_id}}/activate/"
+            "url": "{{base_url}}/users/{{spare_user_id}}/"
           },
           "event": [
             {
@@ -3564,7 +4342,7 @@
       ]
     },
     {
-      "name": "5. Lookups (type & status values)",
+      "name": "5. Lookups (Type & Status)",
       "item": [
         {
           "name": "List Lookup Values (200, saves default_lookup_id)",
@@ -4271,8 +5049,7 @@
       ]
     },
     {
-      "name": "6. Clients (Legacy Client Table)",
-      "description": "Covers /api/clients/ endpoints from users/urls.py (separate from User accounts with the Client profile).",
+      "name": "6. Clients (Legacy)",
       "item": [
         {
           "name": "Create Client (saves client_record_id)",
@@ -4720,7 +5497,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{base_url}}/clients/{{spare_client_record_id}}/restore/"
+            "url": "{{base_url}}/clients/{{spare_client_record_id}}/"
           },
           "event": [
             {
@@ -4745,7 +5522,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{base_url}}/clients/{{spare_client_record_id}}/deactivate/"
+            "url": "{{base_url}}/clients/{{spare_client_record_id}}/"
           },
           "event": [
             {
@@ -4770,7 +5547,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{base_url}}/clients/{{spare_client_record_id}}/activate/"
+            "url": "{{base_url}}/clients/{{spare_client_record_id}}/"
           },
           "event": [
             {
@@ -4876,7 +5653,7 @@
       ]
     },
     {
-      "name": "7. Projects, Team Leaders & Activity",
+      "name": "7. Projects",
       "item": [
         {
           "name": "Create Project - Full (saves project_id)",
@@ -5933,7 +6710,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{base_url}}/projects/{{spare_project_id}}/restore/"
+            "url": "{{base_url}}/projects/{{spare_project_id}}/"
           },
           "event": [
             {
@@ -5958,7 +6735,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{base_url}}/projects/{{spare_project_id}}/restore/"
+            "url": "{{base_url}}/projects/{{spare_project_id}}/"
           },
           "event": [
             {
@@ -6023,6 +6800,62 @@
             }
           ]
         },
+        {
+          "name": "Get Project Activity Log (Manager, 200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{manager_token}}"
+              }
+            ],
+            "url": "{{base_url}}/projects/{{project_id}}/activity/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('paginated activity', () => pm.expect(j.results).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Developer Cannot View Project Activity (403)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{developer_token}}"
+              }
+            ],
+            "url": "{{base_url}}/projects/{{project_id}}/activity/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "8. Assignments (Manager, TL & Developers)",
+      "item": [
         {
           "name": "Assign Team Leaders to Project (Manager, 200)",
           "request": {
@@ -6228,6 +7061,31 @@
           ]
         },
         {
+          "name": "List Project Developers (Manager, 200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{manager_token}}"
+              }
+            ],
+            "url": "{{base_url}}/projects/{{project_id}}/developers/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Get Project Team (Manager, 200)",
           "request": {
             "method": "GET",
@@ -6305,16 +7163,29 @@
           ]
         },
         {
-          "name": "Get Project Activity Log (Manager, 200)",
+          "name": "Remove Project Manager (Admin, 200)",
           "request": {
-            "method": "GET",
+            "method": "PATCH",
             "header": [
               {
                 "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
-            "url": "{{base_url}}/projects/{{project_id}}/activity/"
+            "url": "{{base_url}}/projects/{{project_id}}/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assigned_manager\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "event": [
             {
@@ -6324,14 +7195,182 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('paginated activity', () => pm.expect(j.results).to.be.an('array'));"
+                  "pm.test('manager removed', () => pm.expect(j.assigned_manager).to.eql(null));"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Developer Cannot View Project Activity (403)",
+          "name": "Reassign Project Manager Back (Admin, 200)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/projects/{{project_id}}/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assigned_manager\": \"{{manager_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('manager restored', () => pm.expect(j.assigned_manager.id).to.eql(Number(pm.collectionVariables.get('manager_id'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Task Developers (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{team_leader_token}}"
+              }
+            ],
+            "url": "{{base_url}}/tasks/{{task_id}}/developers/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('has developers array', () => pm.expect(j.developers).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Assign Developer to Task (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{team_leader_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/tasks/{{task_id}}/developers/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"developers\": [\n    \"{{dev2_id}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Assigns Developer Two to the task via TaskDeveloperAssignView."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('dev2 assigned', () => pm.expect(j.developers.map(d => d.id)).to.include(Number(pm.collectionVariables.get('dev2_id'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Assign Developer - Non-Developer Rejected (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{team_leader_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/tasks/{{task_id}}/developers/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"developers\": [\n    \"{{tl_id}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Remove Developer from Task (200)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{team_leader_token}}"
+              }
+            ],
+            "url": "{{base_url}}/tasks/{{task_id}}/developers/{{dev2_id}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Developer Cannot Manage Task Developers (403)",
           "request": {
             "method": "GET",
             "header": [
@@ -6340,7 +7379,7 @@
                 "value": "Bearer {{developer_token}}"
               }
             ],
-            "url": "{{base_url}}/projects/{{project_id}}/activity/"
+            "url": "{{base_url}}/tasks/{{task_id}}/developers/"
           },
           "event": [
             {
@@ -6358,7 +7397,7 @@
       ]
     },
     {
-      "name": "8. Tasks, Developers, SubTasks, Work Views & Dashboards",
+      "name": "9. Tasks",
       "item": [
         {
           "name": "Team Leader Creates Task For Developer (saves task_id)",
@@ -7532,16 +8571,29 @@
           ]
         },
         {
-          "name": "List Task Developers (200)",
+          "name": "Cannot Mark Task Completed While SubTask Pending (400)",
           "request": {
-            "method": "GET",
+            "method": "PATCH",
             "header": [
               {
                 "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
+                "value": "Bearer {{developer_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
             ],
-            "url": "{{base_url}}/tasks/{{task_id}}/developers/"
+            "url": "{{base_url}}/tasks/{{task_id}}/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Completed\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "event": [
             {
@@ -7550,77 +8602,24 @@
                 "type": "text/javascript",
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('has developers array', () => pm.expect(j.developers).to.be.an('array'));"
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('errors has status', () => pm.expect(j.errors || {}).to.have.property('status'));"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Assign Developer to Task (200)",
+          "name": "Cannot Remove Team Leader With Active Tasks (400)",
           "request": {
-            "method": "POST",
+            "method": "DELETE",
             "header": [
               {
                 "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
+                "value": "Bearer {{manager_token}}"
               }
             ],
-            "url": "{{base_url}}/tasks/{{task_id}}/developers/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"developers\": [\n    \"{{dev2_id}}\"\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Assigns Developer Two to the task via TaskDeveloperAssignView."
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('dev2 assigned', () => pm.expect(j.developers.map(d => d.id)).to.include(Number(pm.collectionVariables.get('dev2_id'))));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Assign Developer - Non-Developer Rejected (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/developers/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"developers\": [\n    \"{{tl_id}}\"\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
+            "url": "{{base_url}}/projects/{{project_id}}/team-leaders/{{tl_id}}/"
           },
           "event": [
             {
@@ -7636,7 +8635,96 @@
           ]
         },
         {
-          "name": "Remove Developer from Task (200)",
+          "name": "Create Spare Task (saves spare_task_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{team_leader_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/projects/{{project_id}}/tasks/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA Spare Task {{$timestamp}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\",\n  \"assigned_to\": [\n    \"{{dev_id}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201 && j.id !== undefined) { pm.collectionVariables.set('spare_task_id', j.id); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Developer Cannot Delete Task (403)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{developer_token}}"
+              }
+            ],
+            "url": "{{base_url}}/tasks/{{spare_task_id}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Manager Cannot Delete Team Leader's Task (403)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{manager_token}}"
+              }
+            ],
+            "url": "{{base_url}}/tasks/{{spare_task_id}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Team Leader Soft Deletes Task (200)",
           "request": {
             "method": "DELETE",
             "header": [
@@ -7645,7 +8733,7 @@
                 "value": "Bearer {{team_leader_token}}"
               }
             ],
-            "url": "{{base_url}}/tasks/{{task_id}}/developers/{{dev2_id}}/"
+            "url": "{{base_url}}/tasks/{{spare_task_id}}/"
           },
           "event": [
             {
@@ -7661,16 +8749,16 @@
           ]
         },
         {
-          "name": "Developer Cannot Manage Task Developers (403)",
+          "name": "Get Deleted Task (404, activate hint)",
           "request": {
             "method": "GET",
             "header": [
               {
                 "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
+                "value": "Bearer {{team_leader_token}}"
               }
             ],
-            "url": "{{base_url}}/tasks/{{task_id}}/developers/"
+            "url": "{{base_url}}/tasks/{{spare_task_id}}/"
           },
           "event": [
             {
@@ -7679,12 +8767,43 @@
                 "type": "text/javascript",
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
+                  "pm.test('Status is 404', () => pm.response.to.have.status(404));",
+                  "pm.test(\"Response mentions 'activate'\", () => pm.expect(JSON.stringify(j).toLowerCase().includes('activate')).to.be.true);"
                 ]
               }
             }
           ]
         },
+        {
+          "name": "Team Leader Activates Task (200)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{team_leader_token}}"
+              }
+            ],
+            "url": "{{base_url}}/tasks/{{spare_task_id}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "10. SubTasks",
+      "item": [
         {
           "name": "Team Leader Creates SubTask (saves subtask_id)",
           "request": {
@@ -7721,45 +8840,6 @@
                   "if (pm.response.code === 201 && j.id !== undefined) { pm.collectionVariables.set('subtask_id', j.id); }",
                   "if (pm.response.code === 201 && j.title !== undefined) { pm.collectionVariables.set('subtask_title', j.title); }",
                   "pm.test('default status is Pending', () => pm.expect(j.status && j.status.name).to.eql('Pending'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Cannot Mark Task Completed While SubTask Pending (400)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"status\": \"Completed\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has status', () => pm.expect(j.errors || {}).to.have.property('status'));"
                 ]
               }
             }
@@ -8820,596 +9900,11 @@
               }
             }
           ]
-        },
-        {
-          "name": "Cannot Remove Team Leader With Active Tasks (400)",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/team-leaders/{{tl_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "My Work - Developer (200)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              }
-            ],
-            "url": "{{base_url}}/me/work/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('role is Developer', () => pm.expect(j.user.role).to.eql('Developer'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "My Work - Developer Filtered by Project (200)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              }
-            ],
-            "url": "{{base_url}}/me/work/?project={{project_id}}"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "My Work - Team Leader (200)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              }
-            ],
-            "url": "{{base_url}}/me/work/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('role is Team Leader', () => pm.expect(j.user.role).to.eql('Team Leader'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "My Work - Manager Rejected (400)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              }
-            ],
-            "url": "{{base_url}}/me/work/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "User Work - Manager Views Developer Work (200)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              }
-            ],
-            "url": "{{base_url}}/users/{{dev_id}}/work/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "User Work - Manager Views Team Leader Work (200)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              }
-            ],
-            "url": "{{base_url}}/users/{{tl_id}}/work/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "User Work - Developer Cannot View Other User Work (403)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              }
-            ],
-            "url": "{{base_url}}/users/{{tl_id}}/work/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Dashboard - Admin (200)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/dashboard/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('has projects and tasks', () => { pm.expect(j.projects).to.have.property('total'); pm.expect(j.tasks).to.have.property('total'); });"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Dashboard - Manager (200)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              }
-            ],
-            "url": "{{base_url}}/dashboard/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Dashboard - Developer (200)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              }
-            ],
-            "url": "{{base_url}}/dashboard/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Dashboard - No Token (401)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{base_url}}/dashboard/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 401', () => pm.response.to.have.status(401));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Dashboard Projects Overview - Admin (200)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/dashboard/projects-overview/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('has total_projects and by_manager', () => { pm.expect(j).to.have.property('total_projects'); pm.expect(j.by_manager).to.be.an('array'); });"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Dashboard Projects Overview - Filtered (200)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/dashboard/projects-overview/?project={{project_id}}&manager={{manager_id}}&team_leader={{tl_id}}&developer={{dev_id}}&task={{task_id}}&status=QA In Review&type=QA Web App"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('total_projects is 1', () => pm.expect(j.total_projects).to.eql(1));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Dashboard Projects Overview - Manager Rejected (403)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              }
-            ],
-            "url": "{{base_url}}/dashboard/projects-overview/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Dashboard Projects Overview - Developer Rejected (403)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              }
-            ],
-            "url": "{{base_url}}/dashboard/projects-overview/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Dashboard Projects Overview - No Token (401)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{base_url}}/dashboard/projects-overview/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 401', () => pm.response.to.have.status(401));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Spare Task (saves spare_task_id)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/tasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"QA Spare Task {{$timestamp}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\",\n  \"assigned_to\": [\n    \"{{dev_id}}\"\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
-                  "if (pm.response.code === 201 && j.id !== undefined) { pm.collectionVariables.set('spare_task_id', j.id); }"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer Cannot Delete Task (403)",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{spare_task_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Manager Cannot Delete Team Leader's Task (403)",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{spare_task_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Team Leader Soft Deletes Task (200)",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{spare_task_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Get Deleted Task (404, activate hint)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{spare_task_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));",
-                  "pm.test(\"Response mentions 'activate'\", () => pm.expect(JSON.stringify(j).toLowerCase().includes('activate')).to.be.true);"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Team Leader Activates Task (200)",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{spare_task_id}}/activate/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
         }
       ]
     },
     {
-      "name": "9. Task Comments & Task Attachments",
+      "name": "11. Task Comments",
       "item": [
         {
           "name": "Developer Adds Comment (saves dev_comment_id)",
@@ -9931,7 +10426,12 @@
               }
             }
           ]
-        },
+        }
+      ]
+    },
+    {
+      "name": "12. Task Attachments",
+      "item": [
         {
           "name": "List Task Attachments (200)",
           "request": {
@@ -10132,7 +10632,407 @@
       ]
     },
     {
-      "name": "10. Access: each role sees only its own data",
+      "name": "13. Work Views & Dashboards",
+      "item": [
+        {
+          "name": "My Work - Developer (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{developer_token}}"
+              }
+            ],
+            "url": "{{base_url}}/me/work/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('role is Developer', () => pm.expect(j.user.role).to.eql('Developer'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "My Work - Developer Filtered by Project (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{developer_token}}"
+              }
+            ],
+            "url": "{{base_url}}/me/work/?project={{project_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "My Work - Team Leader (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{team_leader_token}}"
+              }
+            ],
+            "url": "{{base_url}}/me/work/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('role is Team Leader', () => pm.expect(j.user.role).to.eql('Team Leader'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "My Work - Manager Rejected (400)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{manager_token}}"
+              }
+            ],
+            "url": "{{base_url}}/me/work/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "User Work - Manager Views Developer Work (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{manager_token}}"
+              }
+            ],
+            "url": "{{base_url}}/users/{{dev_id}}/work/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "User Work - Manager Views Team Leader Work (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{manager_token}}"
+              }
+            ],
+            "url": "{{base_url}}/users/{{tl_id}}/work/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "User Work - Developer Cannot View Other User Work (403)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{developer_token}}"
+              }
+            ],
+            "url": "{{base_url}}/users/{{tl_id}}/work/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dashboard - Admin (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/dashboard/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('has projects and tasks', () => { pm.expect(j.projects).to.have.property('total'); pm.expect(j.tasks).to.have.property('total'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dashboard - Manager (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{manager_token}}"
+              }
+            ],
+            "url": "{{base_url}}/dashboard/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dashboard - Developer (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{developer_token}}"
+              }
+            ],
+            "url": "{{base_url}}/dashboard/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dashboard - No Token (401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/dashboard/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dashboard Projects Overview - Admin (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/dashboard/projects-overview/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('has total_projects and by_manager', () => { pm.expect(j).to.have.property('total_projects'); pm.expect(j.by_manager).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dashboard Projects Overview - Filtered (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/dashboard/projects-overview/?project={{project_id}}&manager={{manager_id}}&team_leader={{tl_id}}&developer={{dev_id}}&task={{task_id}}&status=QA In Review&type=QA Web App"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('total_projects is 1', () => pm.expect(j.total_projects).to.eql(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dashboard Projects Overview - Manager Rejected (403)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{manager_token}}"
+              }
+            ],
+            "url": "{{base_url}}/dashboard/projects-overview/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dashboard Projects Overview - Developer Rejected (403)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{developer_token}}"
+              }
+            ],
+            "url": "{{base_url}}/dashboard/projects-overview/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dashboard Projects Overview - No Token (401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/dashboard/projects-overview/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "14. Access Control (Role Visibility)",
       "item": [
         {
           "name": "No Token - Projects (401)",
@@ -10781,7 +11681,7 @@
       ]
     },
     {
-      "name": "11. Bulk Update & Bulk Delete",
+      "name": "15. Bulk Update & Bulk Delete",
       "item": [
         {
           "name": "Bulk Update - Same Data on Tasks (Admin, 200)",
@@ -11243,186 +12143,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "12. Cleanup (optional)",
-      "item": [
-        {
-          "name": "Hard Delete Projects (Admin) - spare",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{spare_project_id}}/?hard=true"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Hard Delete Projects (Admin) - main (deletes its tasks & subtasks too)",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/?hard=true"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Hard Delete Projects (Admin) - by email",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{email_project_id}}/?hard=true"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Hard Delete Projects (Admin) - with file",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{file_project_id}}/?hard=true"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Hard Delete Projects (Admin) - in-use test",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{inuse_project_id}}/?hard=true"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Hard Delete Legacy Client (Admin)",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/clients/{{client_record_id}}/?hard=true"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Deleted Project Is Gone (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
                 ]
               }
             }
