@@ -2002,7 +2002,7 @@ class LogoutView(APIView):
 
     def post(self, request):
         refresh = request.data.get('refresh')
-        if not refresh:
+        if not isinstance(refresh, str) or not refresh.strip():
             raise APIError('Send the refresh token, for example {"refresh": "<token>"}.')
         try:
             token = RefreshToken(refresh)
@@ -2467,8 +2467,8 @@ class BulkUpdateView(APIView):
 
     def post(self, request):
         model_name = request.data.get('model')
-        if model_name not in BULK_MODELS_MAP:
-            raise APIError(f"'{model_name}' is not a supported model.")
+        if not isinstance(model_name, str) or model_name not in BULK_MODELS_MAP:
+            raise APIError('model must be text, for example "User", "Project" or "ProjectTask".')
 
         items = request.data.get('items')
         if items is not None:
@@ -2605,8 +2605,8 @@ class BulkDeleteView(APIView):
         ids = request.data.get('ids')
         hard = _parse_bool(request.data.get('hard', False), 'hard')
 
-        if model_name not in BULK_MODELS_MAP:
-            raise APIError(f"'{model_name}' is not a supported model.")
+        if not isinstance(model_name, str) or model_name not in BULK_MODELS_MAP:
+            raise APIError('model must be text, for example "User", "Project" or "ProjectTask".')
         if not isinstance(ids, list) or not ids:
             raise APIError('ids must be a non-empty list, for example [1, 2, 3].')
         check_ids(ids)

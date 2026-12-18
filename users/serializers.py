@@ -1037,6 +1037,8 @@ class ClientSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
 class ManagerRelatedField(serializers.PrimaryKeyRelatedField):
     """Accepts only a unique value: user ID (24) or email (manager@example.com)."""
     def to_internal_value(self, data):
+        if isinstance(data, bool):
+            self.fail('incorrect_type', data_type='bool')
         if isinstance(data, int) or (isinstance(data, str) and data.isdecimal()):
             try:
                 return self.get_queryset().get(pk=int(data))
@@ -1054,6 +1056,8 @@ class ManagerRelatedField(serializers.PrimaryKeyRelatedField):
 class ClientRelatedField(serializers.PrimaryKeyRelatedField):          # old client class 
     """Accepts only a unique value: client ID (7) or client email (client@example.com)."""
     def to_internal_value(self, data):
+        if isinstance(data, bool):
+            self.fail('incorrect_type', data_type='bool')
         if isinstance(data, int) or (isinstance(data, str) and data.isdecimal()):
             try:
                 return self.get_queryset().get(pk=int(data))
