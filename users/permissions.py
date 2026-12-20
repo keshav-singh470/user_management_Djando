@@ -1,11 +1,16 @@
+"""
+users/permissions.py  (POORI FILE REPLACE)
+
+Pehle yahan roles hardcode the (write_roles = ('Super Admin', 'Admin')).
+Ab har class bas itna batati hai: "ye method chalane ke liye kaun si permission chahiye".
+Permission rbac.py se aati hai (profile defaults + user extra).
+"""
 from rest_framework.permissions import BasePermission, SAFE_METHODS
+
+from .rbac import can, role_of          # role_of yahin se milta rahe, taaki baaki files ke import na toote
 
 NO_PERMISSION = "You don't have permission to perform this action."
 CLIENT_ROLE = 'Client'
-
-
-def role_of(user):
-    return user.profiles.name if getattr(user, 'profiles', None) else None
 
 
 class IsNotClient(BasePermission):
@@ -16,48 +21,54 @@ class IsNotClient(BasePermission):
         return role_of(request.user) != CLIENT_ROLE
 
 
-class RoleWritePermission(BasePermission):
-    """Read (GET): any logged-in user. Client sirf wahan jahan client_can_read=True. Write: sirf write_roles."""
+class PermissionRequired(BasePermission):
+    """
+    Read (GET): koi bhi logged-in user. Client sirf wahan jahan client_can_read=True.
+    Write: write_perms me us method ke liye likhi permissions me se koi ek honi chahiye.
+    """
     message = NO_PERMISSION
-    write_roles = ()
+    write_perms = {}            # {'POST': ('users.create',), 'PATCH': (...)}
     client_can_read = False
 
     def has_permission(self, request, view):
         user = request.user
         if not user or not user.is_authenticated:
             return False
-        role = role_of(user)
-        if role == CLIENT_ROLE:
-            return request.method in SAFE_METHODS and self.client_can_read
         if request.method in SAFE_METHODS:
-            return True
-        return role in self.write_roles
-
-class PasswordResetPermission(RoleWritePermission):
-    # HR abhi exclude hai — Manager se confirm hone ke baad 'Human Resource' add kar dena.
-    write_roles = ('Super Admin', 'Admin')
+            return role_of(user) != CLIENT_ROLE or self.client_can_read
+        return any(can(user, code) for code in self.write_perms.get(request.method, ()))
 
 
-class UserWritePermission(RoleWritePermission):
-    write_roles = ('Super Admin', 'Admin', 'Human Resource')
+RoleWritePermission = PermissionRequired      # purana naam, agar kahin import ho
 
 
-class ProfileWritePermission(RoleWritePermission):      # profiles and lookups
-    write_roles = ('Super Admin', 'Admin')
+class PasswordResetPermission(PermissionRequired):
+    write_perms = {'POST': ('users.reset_password',)}
 
 
-class ClientWritePermission(RoleWritePermission):       # OLD: Client table, to be removed
-    write_roles = ('Super Admin', 'Admin', 'Manager')
+class UserWritePermission(PermissionRequired):
+    # PATCH me delete/restore (is_active) bhi aata hai, uska alag check view ke andar hai
+    write_perms = {
+        'POST': ('users.create',),
+        'PATCH': ('users.update', 'users.delete'),
+        'PUT': ('users.update', 'users.delete'),
+        'DELETE': ('users.delete',),
+    }
 
 
-class ProjectWritePermission(RoleWritePermission):
-    write_roles = ('Super Admin', 'Admin', 'Manager')
+class ProfileWritePermission(PermissionRequired):      # profiles and lookups
+    write_perms = {m: ('profiles.manage',) for m in ('POST', 'PATCH', 'PUT', 'DELETE')}
+
+
+class ClientWritePermission(PermissionRequired):       # OLD: Client table, to be removed
+    write_perms = {m: ('clients.manage',) for m in ('POST', 'PATCH', 'PUT', 'DELETE')}
+
+
+class ProjectWritePermission(PermissionRequired):
     client_can_read = True
-
-    def has_permission(self, request, view):
-        if not super().has_permission(request, view):
-            return False
-        # Manager can edit (PATCH/PUT) but cannot create or delete a project
-        if role_of(request.user) == 'Manager' and request.method in ('POST', 'DELETE'):
-            return False
-        return True
+    write_perms = {
+        'POST': ('projects.create',),
+        'PATCH': ('projects.update_basic', 'projects.update_all'),
+        'PUT': ('projects.update_basic', 'projects.update_all'),
+        'DELETE': ('projects.delete',),
+    }

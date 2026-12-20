@@ -18,7 +18,9 @@ from .utils import create_and_send_otp, send_welcome_email, verify_otp, send_pro
 from .permissions import NO_PERMISSION
 from .permissions import (UserWritePermission, ProfileWritePermission, PasswordResetPermission,
                           ClientWritePermission, ProjectWritePermission, role_of, IsNotClient, NO_PERMISSION)
-from .access import visible_projects, visible_tasks, can_see_inactive, visible_users, visible_subtasks, visible_tl_assignments
+from .rbac import can
+from .access import (visible_projects, visible_tasks, can_see_inactive, visible_users, visible_subtasks,
+                     visible_tl_assignments, project_level, shared_level, can_write_project)
 
 from rest_framework.exceptions import (NotFound, PermissionDenied, AuthenticationFailed, Throttled,ValidationError as DRFValidationError)
 from .exceptions import APIError
@@ -55,6 +57,7 @@ HARD_DELETE_ROLES = ('Super Admin',)    # only these roles may permanently delet
 PROTECTED_PROFILES = {
     'Super Admin': ('Super Admin',),
     'Admin': ('Super Admin',),
+    'Human Resource': ('Super Admin', 'Admin'),     # HR khud HR nahi bana sakta
     'Client': ('Super Admin', 'Admin'),
 }
 
@@ -66,6 +69,22 @@ def profile_block_reason(user, profile):
     if profile.is_default and role_of(user) != 'Super Admin':
         return 'Only a Super Admin can update or delete this profile.'
     return None
+
+def profile_in_use_message(profile):
+    """Profile kahin use ho raha ho to message, warna None."""
+    users = User.objects.filter(profiles=profile)
+    user_count = users.count()
+    if not user_count:
+        return None
+    live = users.filter(is_active=True)
+    project_count = Project.objects.filter(is_active=True).filter(
+        Q(assigned_manager__in=live) | Q(client__in=live) |
+        Q(team_leader_assignments__team_leader__in=live, team_leader_assignments__is_active=True) |
+        Q(developer_assignments__developer__in=live, developer_assignments__is_active=True)).distinct().count()
+    text = f"Profile '{profile.name}' is used by {user_count} user(s)"
+    if project_count:
+        text += f' and is linked to {project_count} active project(s)'
+    return text + '.'
 
 def check_profile_assignable(request, new_profile):
     """Blocks e.g. HR from giving the Super Admin or Admin profile."""
@@ -179,15 +198,16 @@ def put_replace(user, saved, actor):
     removed = {'is_active': False, 'is_primary': False,
                'deleted_at': timezone.now(), 'deleted_by': actor}
 
-    for ctype in ('email', 'phone'):
-        rows = [r for r in saved.get('communications', [])
-                if r['contact_type'] == ctype and not r['remove']]
-        if ctype == 'email' and not rows:
-            continue                                         # email kabhi khaali nahi hoga
+    rows = [r for r in saved.get('communications', []) if not r['remove']]
+    if rows:                                                 # communications bheja ho tabhi replace
         ids = [r['id'] for r in rows if r['id']]
-        values = [r['value'] for r in rows if 'value' in r]
-        user.communications.filter(contact_type=ctype, is_active=True).exclude(
-            Q(pk__in=ids) | Q(value__in=values)).update(**removed)
+        emails = [r['email'] for r in rows if 'email' in r]
+        user.communications.filter(is_active=True).exclude(
+            Q(pk__in=ids) | Q(email__in=emails)).update(**removed)
+        # PUT = full replace: jis row me phone nahi bheja, uska phone null
+        for r in rows:
+            if r['id'] and 'phone' not in r:
+                user.communications.filter(pk=r['id'], is_active=True).update(phone=None)
 
     keep = []
     for r in saved.get('addresses', []):
@@ -200,26 +220,65 @@ def put_replace(user, saved, actor):
         keep += found.values_list('id', flat=True)
     user.addresses.filter(is_active=True).exclude(pk__in=keep).update(**removed)
 
-    if not user.communications.filter(contact_type='phone', is_active=True).exists():
-        user.phone = None
     apply_communications(user, [], actor)                    # naya primary set karta hai
     apply_addresses(user, [], actor)
 
+def row_touches_email(target, row):
+    """Row kisi bhi email ko chhoo rahi hai? (naya row / remove / email badla / primary badla)"""
+    old = target.communications.filter(pk=row['id']).first() if row['id'] else None
+    if not old or row['remove']:
+        return True
+    if row.get('email', old.email) != old.email:
+        return True
+    return bool(row['is_primary'] and not old.is_primary)
 
-def check_sa_created_user(request, target, data):
-    """Super Admin ke banaye user ka email/profile sirf Super Admin badlega."""
-    creator = target.created_by
-    if role_of(request.user) == 'Super Admin' or not creator or role_of(creator) != 'Super Admin':
+
+def row_touches_primary(target, row):
+    """Row primary email ko chhoo rahi hai? (kisi ko primary banana / primary ka email badalna / primary hatana)"""
+    old = target.communications.filter(pk=row['id'], is_active=True).first() if row['id'] else None
+    if row['is_primary'] and not (old and old.is_primary):
+        return True                      # naya row primary ya secondary ko primary banana
+    if old and old.is_primary:
+        return bool(row['remove'] or row.get('email', old.email) != old.email)
+    return False
+
+
+def dropped_rows(target, rows, is_put):
+    """PUT me jo email rows payload me nahi, wo hat jati hain. Unhe bhi 'remove' ginte hain."""
+    if not is_put or not any(not r['remove'] for r in rows):
+        return []
+    keep = [r['id'] for r in rows if r['id'] and not r['remove']]
+    return list(target.communications.filter(is_active=True).exclude(pk__in=keep))
+
+
+def check_email_profile_rules(request, target, saved, is_put=False):
+    """
+    Super Admin: sab kuch.
+    Admin: secondary email add/edit/delete, phone, label (Super Admin ke banaye user par email nahi).
+    Baaki (HR etc.): sirf phone/label.
+    Primary email aur profile sirf Super Admin badlega.
+    """
+    role = role_of(request.user)
+    if role == 'Super Admin':
         return
-    if 'profiles' in data and data['profiles'] != target.profiles:
-        raise APIError("Only a Super Admin can change this user's profile.", status_code=403)
-    for row in data.get('communications', []):
-        if row['contact_type'] != 'email':
-            continue
-        old = target.communications.filter(pk=row['id']).first() if row['id'] else None
-        if (not old or row['remove'] or row.get('value', old.value) != old.value
-                or (row['is_primary'] and not old.is_primary)):
-            raise APIError("Only a Super Admin can change this user's email.", status_code=403)
+    if 'profiles' in saved and saved['profiles'] != target.profiles:
+        raise APIError('Only a Super Admin can change the profile.', status_code=403)
+
+    rows = saved.get('communications', [])
+    if not rows:
+        return
+    dropped = dropped_rows(target, rows, is_put)
+    if any(row_touches_primary(target, r) for r in rows) or any(c.is_primary for c in dropped):
+        raise APIError('Only a Super Admin can change the primary email.', status_code=403)
+
+    touched = bool(dropped) or any(row_touches_email(target, r) for r in rows)
+    if not touched:
+        return                                       # sirf phone/label badla
+    creator = target.created_by
+    if creator and role_of(creator) == 'Super Admin':
+        raise APIError("Only a Super Admin can change this user's email.", status_code=403)
+    if not can(request.user, 'users.manage_secondary_email'):
+        raise APIError('You do not have permission to update: email.', status_code=403)
 
 # ==========================================
 # USER VIEWS (APIView)
@@ -318,6 +377,11 @@ class UserDetailView(APIView):
         data = copy_data(request.data)
         data.pop('is_active', None)
         data.pop('status', None)
+        # delete/restore ke liye users.delete, baaki fields ke liye users.update
+        if wanted is not None and not can(request.user, 'users.delete'):
+            raise APIError('You do not have permission to delete or restore users.', status_code=403)
+        if (data or request.method == 'PUT') and not can(request.user, 'users.update'):
+            raise APIError('You do not have permission to update users.', status_code=403)
 
         if not current and wanted is not True:
             if wanted is False:
@@ -350,12 +414,8 @@ class UserDetailView(APIView):
                 fill_for_put(data)
             serializer = UserSerializer(user, data=data, partial=True)
             serializer.is_valid(raise_exception=True)
-            if role_of(request.user) not in ('Super Admin', 'Admin'):
-                rows = serializer.validated_data.get('communications', [])
-                if 'profiles' in serializer.validated_data or any(r['contact_type'] == 'email' for r in rows):
-                    raise APIError('You do not have permission to update: email, profile.', status_code=403)
             check_profile_assignable(request, serializer.validated_data.get('profiles'))
-            check_sa_created_user(request, user, serializer.validated_data)
+            check_email_profile_rules(request, user, serializer.validated_data, request.method == 'PUT')
             serializer.save(modified_by=request.user)
             if request.method == 'PUT':
                 put_replace(user, serializer.validated_data, request.user)
@@ -460,23 +520,7 @@ class MeView(APIView):
         if blocked:
             names = ', '.join(f.replace('_', ' ') for f in blocked)
             raise APIError(f'You do not have permission to update: {names}.', status_code=403)
-        raw = data.get('communications')
-        if isinstance(raw, str):
-            try:
-                raw = json.loads(raw)
-            except ValueError:
-                raise APIError('communications must be valid JSON.')
-        if raw is not None and not isinstance(raw, list):
-            raise APIError('communications must be a list.')
-        for item in raw or []:
-            if not isinstance(item, dict):
-                continue
-            if str(item.get('contact_type', '')).lower() == 'email':
-                raise APIError('You do not have permission to update: email.', status_code=403)
-            if str(item.get('id', '')).isdecimal():
-                comm = request.user.communications.filter(pk=int(item['id']), is_active=True).first()
-                if comm and comm.contact_type == 'email':
-                    raise APIError('You do not have permission to update: email.', status_code=403)
+         
         if not data:
             raise APIError('Nothing to update.')
         before = dict(UserSerializer(request.user).data)
@@ -484,6 +528,12 @@ class MeView(APIView):
             fill_for_put(data)
         serializer = UserSerializer(request.user, data=data, partial=True)
         serializer.is_valid(raise_exception=True)
+        if role_of(request.user) != 'Super Admin':
+            rows = serializer.validated_data.get('communications', [])
+            dropped = dropped_rows(request.user, rows, request.method == 'PUT')
+            # primary banana / primary ka email badalna / primary hatana = sirf Super Admin
+            if any(row_touches_primary(request.user, r) for r in rows) or any(c.is_primary for c in dropped):
+                raise APIError('Only a Super Admin can change the primary email.', status_code=403)
         user = serializer.save(modified_by=request.user)
         if request.method == 'PUT':
             put_replace(user, serializer.validated_data, request.user)
@@ -642,8 +692,12 @@ class ProfileDetailView(APIView):
         reason = profile_block_reason(request.user, profile)
         if reason:
             raise APIError(reason, status_code=403)
+        used = profile_in_use_message(profile)
+        if used:
+            raise APIError(used, status_code=409,
+                           hint='Move those users to another profile first, then delete this profile.')
         profile.delete()
-        return Response({'message': 'Profile deleted. Users using it now have no profile.'}, status=status.HTTP_200_OK)
+        return Response({'message': 'Profile deleted.'}, status=status.HTTP_200_OK)
 # ==========================================
 # CLIENT VIEWS (APIView)
 # ==========================================
@@ -820,8 +874,13 @@ class ProjectDetailView(APIView):
         power = project_power(request.user, project)
         if power is None:
             raise APIError('Project not found.', status_code=404)
+        if power == 'view':
+            raise APIError('You have view-only access to this project.', status_code=403)
+        old_manager_id = project.assigned_manager_id       # manager badle to notice dikhane ke liye
         old_data = dict(ProjectSerializer(project, context={'request': request, 'include_attachments': True}).data)
         is_active = _parse_bool(request.data.get('is_active')) if 'is_active' in request.data else None
+        if is_active is not None and not can(request.user, 'projects.delete'):
+            raise APIError('You do not have permission to delete or restore projects.', status_code=403)
 
         if not project.is_active and is_active is not True:
             if is_active is False:
@@ -877,49 +936,59 @@ class ProjectDetailView(APIView):
                              f'Updated project "{project.title}": ' + '; '.join(changes), project=project)
 
         after = ProjectSerializer(project, context={'request': request, 'include_attachments': True}).data
-        return update_response(old_data, after)
-
+        response = update_response(old_data, after)
+        new_manager = project.assigned_manager
+        if new_manager and project.assigned_manager_id != old_manager_id and isinstance(response.data, dict):
+            hidden = ProjectTask.objects.filter(project=project, is_active=True,
+                                                owner_manager__isnull=False).exclude(owner_manager=new_manager).count()
+            if hidden:
+                response.data['notice'] = (f'{hidden} task(s) belong to the previous Manager and are hidden from the new '
+                                           f'Manager. Give access: POST /api/projects/{project.id}/access/')
+        return response
     def put(self, request, pk):
         check_put(request, ['title', 'type', 'status', 'client', 'assigned_manager',
                             'date_of_completion', 'description'])
         return self.patch(request, pk)
 
+ 
+
 # ==========================================
-# PROJECT TASK VIEWS
+# Ab roles hardcode nahi: permission = rbac.can(), dayra = access.project_level()
 # ==========================================
 
-TASK_CREATE_ROLES = ('Super Admin', 'Admin', 'Manager', 'Team Leader')              # who may create tasks
-TASK_OVERRIDE_ROLES = ('Super Admin', 'Admin')                           # full control over every task
-COMMENT_ROLES = ('Super Admin', 'Admin', 'Manager', 'Team Leader', 'Developer')
-COMMENT_MODERATOR_ROLES = ('Super Admin', 'Admin', 'Manager', 'Team Leader')   # may delete anyone's comment
-
-def can_manage_tasks(user):
-    """May create tasks."""
-    return role_of(user) in TASK_CREATE_ROLES
 PROJECT_LIMITED_FIELDS = {'status', 'description', 'uploaded_files', 'remove_attachment_ids'}
 
 
 def project_power(user, project):
-    """'full' = sab kuch, 'limited' = status/description/apni attachments, None = access nahi."""
-    role = role_of(user)
-    if role == 'Super Admin':
+    """'full' = saare fields, 'limited' = status/description/files, 'view' = sirf dekhna, None = access nahi.
+    Power = dayra (project_level) aur user ki apni permission me se jo kam ho."""
+    level = project_level(user, project)
+    if level is None:
+        return None
+    if level == 'full' and can(user, 'projects.update_all'):
         return 'full'
-    creator_role = role_of(project.created_by) if project.created_by else None
-    if role == 'Admin':
-        return 'limited' if creator_role == 'Super Admin' else 'full'
-    if role == 'Manager' and project.assigned_manager_id == user.id:
+    if level in ('edit', 'full') and can(user, 'projects.update_basic'):
         return 'limited'
-    return None
+    return 'view'
+
 
 def can_modify_task(user, task):
+    """Task / sub-task ke saare fields badalne ka haq."""
     role = role_of(user)
-    if role in TASK_OVERRIDE_ROLES:
+    if role == 'Super Admin':
         return True
-    if role == 'Team Leader':
-        return task.team_leader_id == user.id
+    if not can(user, 'tasks.update'):
+        return False
+    if shared_level(user, task.project) in ('edit', 'full'):
+        return True                                   # Super Admin ne access diya hai
+    if role == 'Admin':
+        return project_level(user, task.project) in ('edit', 'full')
     if role == 'Manager':
         return task.project.assigned_manager_id == user.id and task.owner_manager_id == user.id
-    return False
+    if role == 'Team Leader':
+        return task.team_leader_id == user.id
+    # baaki (jaise Developer ko extra 'tasks.update' mili ho): sirf apne assigned task par
+    return task.developer_assignments.filter(developer_id=user.id, is_active=True).exists()
 
 def _parse_bool(value, field='is_active'):
     if isinstance(value, bool):
@@ -928,11 +997,8 @@ def _parse_bool(value, field='is_active'):
         return value.lower() == 'true'
     raise APIError(f'{field} must be true or false.', status_code=400)
 
-
 def can_comment(user):
-    return role_of(user) in COMMENT_ROLES
-
-
+    return can(user, 'comments.create')
 
 
 class ProjectTaskListCreateView(APIView):
@@ -980,12 +1046,13 @@ class ProjectTaskListCreateView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     def post(self, request, project_id):
-        if not can_manage_tasks(request.user):
-            raise APIError("Only a Super Admin, Admin, Manager or Team Leader can create a project task.",
-                           status_code=403)
+        if not can(request.user, 'tasks.create'):
+            raise APIError("You do not have permission to create a project task.", status_code=403)
         project = self.get_project(project_id)
         if not project:
             return Response({'error': 'Project not found'}, status=status.HTTP_404_NOT_FOUND)
+        if not can_write_project(request.user, project):
+            raise APIError('You have view-only access to this project.', status_code=403)
 
         serializer = ProjectTaskSerializer(data=request.data, context={'request': request, 'project': project})
         serializer.is_valid(raise_exception=True)
@@ -1092,7 +1159,7 @@ class ProjectTaskDetailView(APIView):
         old_data = dict(ProjectTaskSerializer(task, context={'request': request, 'include_comments': True}).data)
         is_active = _parse_bool(request.data.get('is_active')) if 'is_active' in request.data else None
         data = request.data.copy()
-        data.pop('is_active', None)
+        data = copy_data(request.data)
 
         if not task.project.is_active:
             raise APIError('Project not found. It may have been deleted.', status_code=404)
@@ -1175,6 +1242,8 @@ class TaskCommentListCreateView(APIView):
         # 'Only Manager, Team Leader and Developer can comment.
         if not can_comment(request.user):
             raise APIError('You are not allowed to comment on this task.', status_code=403)
+        if not can_write_project(request.user, task.project):
+            raise APIError('You have view-only access to this project.', status_code=403)
         serializer = TaskCommentSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         comment = serializer.save(task=task, user=request.user, created_by=request.user)
@@ -1219,7 +1288,7 @@ class TaskCommentDetailView(APIView):
 
     def delete(self, request, pk):
         comment = self.get_object(pk)
-        if comment.user_id != request.user.id and role_of(request.user) not in COMMENT_MODERATOR_ROLES:
+        if comment.user_id != request.user.id and not can(request.user, 'comments.moderate'):
             raise APIError('You are not allowed to delete this comment.', status_code=403)
         task = comment.task
         comment.delete()
@@ -1305,10 +1374,6 @@ class LookupDetailView(APIView):
 # ==========================================
 # TEAM LEADERS, TEAM VIEWS AND "MY WORK"
 # ==========================================
-
-TEAM_VIEW_ROLES = ('Super Admin', 'Admin', 'Manager')
-
-
 def _person(user):
     return {'id': user.id, 'name': f'{user.first_name} {user.last_name}'.strip() or user.email}
 
@@ -1435,8 +1500,8 @@ def build_work(target, viewer, project_id=None):
 
 
 def check_team_access(request):
-    if role_of(request.user) not in TEAM_VIEW_ROLES:
-        raise APIError('Only a Super Admin, Admin or Manager can view project teams.', status_code=403)
+    if not can(request.user, 'team.view'):
+        raise APIError('You do not have permission to view project teams.', status_code=403)
 
 # ==========================================
 # TEAM LEADER ASSIGNMENT HELPERS
@@ -1476,11 +1541,13 @@ class ProjectTeamLeaderView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get_project(self, request, pk):
-        if role_of(request.user) not in TEAM_VIEW_ROLES:
-            raise APIError('Only a Super Admin, Admin or the project Manager can manage Team Leaders.',
-                           status_code=403)
-        return fetch_visible(Project, visible_projects(request.user), pk, 'Project',
-                             f'POST /api/projects/{pk}/restore/')
+        if not can(request.user, 'projects.assign_team_leader'):
+            raise APIError('You do not have permission to manage Team Leaders.', status_code=403)
+        project = fetch_visible(Project, visible_projects(request.user), pk, 'Project',
+                                f'POST /api/projects/{pk}/restore/')
+        if request.method != 'GET' and not can_write_project(request.user, project):
+            raise APIError('You have view-only access to this project.', status_code=403)
+        return project
 
     def get(self, request, pk):
         project = self.get_project(request, pk)
@@ -1554,8 +1621,10 @@ class ProjectDeveloperView(APIView):
 
     def get_project(self, request, pk):
         project = fetch_visible(Project, visible_projects(request.user), pk, 'Project')
-        if role_of(request.user) not in ('Super Admin', 'Admin', 'Manager', 'Team Leader'):
+        if not can(request.user, 'projects.assign_developers'):
             raise APIError('You are not allowed to manage Developers on this project.', status_code=403)
+        if request.method != 'GET' and not can_write_project(request.user, project):
+            raise APIError('You have view-only access to this project.', status_code=403)
         return project
 
     def _rows(self, project):
@@ -1734,20 +1803,9 @@ class TaskDeveloperListView(TaskDeveloperAssignView):
 class TaskDeveloperRemoveView(TaskDeveloperAssignView):
     http_method_names = ['delete', 'options']
 
-SUBTASK_CREATE_ROLES = TASK_CREATE_ROLES    
-
-def can_manage_subtasks(user):
-    return role_of(user) in SUBTASK_CREATE_ROLES
-
 def can_modify_subtask(user, subtask):
-    role = role_of(user)
-    if role in TASK_OVERRIDE_ROLES:
-        return True
-    if role == 'Team Leader':
-        return subtask.task.team_leader_id == user.id
-    if role == 'Manager':
-        return can_modify_task(user, subtask.task)
-    return False
+    """Sub-task badalne ka haq = uske parent task ko badalne ka haq."""
+    return can_modify_task(user, subtask.task)
 
 
 class SubTaskListCreateView(APIView):
@@ -1830,7 +1888,7 @@ class SubTaskDetailView(APIView):
             raise APIError('You are not allowed to update this sub-task.', status_code=403)
         before = dict(SubTaskSerializer(subtask).data)
         is_active = _parse_bool(request.data.get('is_active')) if 'is_active' in request.data else None
-        data = request.data.copy()
+        data = copy_data(request.data)
         data.pop('is_active', None)
 
         if not subtask.task.is_active or not subtask.task.project.is_active:
@@ -2102,6 +2160,8 @@ class TaskAttachmentListCreateView(APIView):
 
     def post(self, request, task_id):
         task = self.get_task(request, task_id)
+        if not can_write_project(request.user, task.project):
+            raise APIError('You have view-only access to this project.', status_code=403)
         files = request.FILES.getlist('files')
         if not files:
             raise APIError('Attach at least one file in the form-data field "files".',
@@ -2197,10 +2257,10 @@ class ProjectOverviewView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        if role_of(request.user) not in ('Super Admin', 'Admin'):
-            raise APIError('Only a Super Admin or Admin can view this overview.', status_code=403)
+        if not can(request.user, 'dashboard.overview'):
+            raise APIError('You do not have permission to view this overview.', status_code=403)
 
-        projects = Project.objects.filter(is_active=True).select_related(
+        projects = visible_projects(request.user).filter(is_active=True).select_related(
             'assigned_manager', 'status').prefetch_related('tasks__status')
 
         # ----- Filters -----
@@ -2210,7 +2270,7 @@ class ProjectOverviewView(APIView):
 
         task_id = query_int(request, 'task')
         if task_id:
-            task = fetch_active(ProjectTask, task_id, 'Task')
+            task = fetch_visible(ProjectTask, visible_tasks(request.user), task_id, 'Task')
             projects = projects.filter(pk=task.project_id)
 
         manager_id = query_int(request, 'manager')
@@ -2316,10 +2376,10 @@ def bulk_permission_scope(user, model_name, instance):
     role = role_of(user)
 
     if model_name in ('Profile', 'LookupValue'):
-        return 'all' if role in ('Super Admin', 'Admin') else None
+        return 'all' if can(user, 'profiles.manage') else None
 
     if model_name == 'User':
-        if role not in ('Super Admin', 'Admin'):
+        if not can(user, 'users.update'):
             return None
         if instance.pk == user.pk:
             return None
@@ -2394,10 +2454,12 @@ def bulk_assign(user, model_name, instance, data):
     if set(data) - BULK_ASSIGN_FIELDS[model_name]:
         return [], ['Send assignment fields separately from other fields.']
 
-    if 'team_leaders' in data and role not in TEAM_VIEW_ROLES:
-        return [], ['Only a Super Admin, Admin or the project Manager can assign Team Leaders.']
-    if 'developers' in data and role not in ('Super Admin', 'Admin', 'Manager', 'Team Leader'):
+    if 'team_leaders' in data and not can(user, 'projects.assign_team_leader'):
+        return [], ['You do not have permission to assign Team Leaders.']
+    if 'developers' in data and not can(user, 'projects.assign_developers'):
         return [], ['You are not allowed to manage Developers on this project.']
+    if model_name == 'Project' and not can_write_project(user, instance):
+        return [], ['You do not have write access to this project.']
     if model_name == 'Project':
         if role == 'Manager' and instance.assigned_manager_id != user.id:
             return [], ['You are not the Manager of this project.']
@@ -2559,16 +2621,10 @@ class BulkUpdateView(APIView):
 
             extra = {'modified_by': request.user}
             if model_name == 'User':
-                # Admin bulk se kisi ko Super Admin na bana sake
+                # Profile badalna sirf Super Admin kar sakta hai
                 new_profile = serializer.validated_data.get('profiles')
-                allowed = PROTECTED_PROFILES.get(new_profile.name) if new_profile else None
-                if allowed and role not in allowed:
-                    errors.append({'id': obj_id, 'error': "You don't have permission to assign this profile."})
-                    continue
-
-                creator = instance.created_by
-                if new_profile and role != 'Super Admin' and creator and role_of(creator) == 'Super Admin':
-                    errors.append({'id': obj_id, 'error': "Only a Super Admin can change this user's profile."})
+                if new_profile and new_profile != instance.profiles and role != 'Super Admin':
+                    errors.append({'id': obj_id, 'error': "Only a Super Admin can change the profile."})
                     continue
                 
             serializer.save(**extra)
@@ -2627,7 +2683,12 @@ class BulkDeleteView(APIView):
             if scope != 'all':
                 errors.append({'id': obj_id, 'error': "You don't have permission to delete this record."})
                 continue
-
+            if model_name == 'User' and not can(request.user, 'users.delete'):
+                errors.append({'id': obj_id, 'error': "You don't have permission to delete this record."})
+                continue
+            if model_name == 'Project' and not can(request.user, 'projects.delete'):
+                errors.append({'id': obj_id, 'error': "You don't have permission to delete this record."})
+                continue
             if model_name in HARD_DELETE_ONLY_MODELS or hard:
                 if hard and role_of(request.user) not in HARD_DELETE_ROLES:
                     errors.append({'id': obj_id, 'error': 'Only a Super Admin can permanently delete this record.'})
@@ -2637,6 +2698,10 @@ class BulkDeleteView(APIView):
                     if reason:
                         errors.append({'id': obj_id, 'error': reason})
                         continue
+                used = profile_in_use_message(instance)
+                if used:
+                    errors.append({'id': obj_id, 'error': used})
+                    continue
                 if model_name == 'LookupValue' and instance.is_default:
                     errors.append({'id': obj_id, 'error': 'Default records cannot be deleted.'})
                     continue
@@ -2669,3 +2734,106 @@ class BulkDeleteView(APIView):
             'deleted_ids': deleted,
             'errors': errors,
         })
+
+# =====================================================================
+# METADATA API - dropdown data + usage counts (ek hi API me)
+#   GET /api/metadata/                       -> saare groups
+#   GET /api/metadata/?group=project_status  -> sirf ek group
+#   GET /api/metadata/?used=true             -> sirf wo values jo use ho rahi hain
+# Counts: sirf active records, aur wahi jitne viewer ko dikhte hain.
+# =====================================================================
+
+# (key, dikhane wala naam, endpoint jahan se manage hota hai)
+METADATA_GROUPS = [
+    ('profiles',       'Profiles',       'profiles'),
+    ('project_type',   'Project Type',   'lookups?category=project_type'),
+    ('project_status', 'Project Status', 'lookups?category=project_status'),
+    ('task_status',    'Task Status',    'lookups?category=task_status'),
+]
+
+
+def _meta_counts(queryset, fk_field):
+    """{fk_id: count} - ek hi query me. distinct=True kyunki visible_* me joins hote hain."""
+    rows = queryset.values(fk_field).annotate(c=Count('pk', distinct=True))
+    return {row[fk_field]: row['c'] for row in rows if row[fk_field] is not None}
+
+
+def _meta_profiles(user, role, used_only):
+    # Jo profile viewer ke liye hidden hai wo list me nahi aayegi
+    hidden = []
+    if role != 'Super Admin':
+        hidden.append('Super Admin')
+    if role not in ('Super Admin', 'Admin'):
+        hidden.append('Admin')
+
+    counts = _meta_counts(visible_users(user).filter(is_active=True), 'profiles')
+    items = []
+    for p in Profile.objects.exclude(name__in=hidden).order_by('id'):
+        n = counts.get(p.id, 0)
+        if used_only and n == 0:
+            continue
+        items.append({'id': p.id, 'name': p.name, 'is_default': p.is_default, 'users_count': n})
+    return items
+
+
+def _meta_lookup(user, category, used_only):
+    projects = visible_projects(user).filter(is_active=True)
+    tasks = visible_tasks(user).filter(is_active=True)
+    subtasks = visible_subtasks(user).filter(is_active=True)
+
+    if category in ('project_type', 'project_status'):
+        field = 'type' if category == 'project_type' else 'status'
+        counts = _meta_counts(projects, field)
+    else:
+        task_counts = _meta_counts(tasks, 'status')
+        sub_counts = _meta_counts(subtasks, 'status')
+
+    items = []
+    for v in LookupValue.objects.filter(category=category).order_by('id'):
+        if category == 'task_status':
+            t, s = task_counts.get(v.id, 0), sub_counts.get(v.id, 0)
+            used = (t + s) > 0
+            row = {'id': v.id, 'name': v.name, 'is_default': v.is_default,
+                   'tasks_count': t, 'subtasks_count': s}
+        else:
+            n = counts.get(v.id, 0)
+            used = n > 0
+            row = {'id': v.id, 'name': v.name, 'is_default': v.is_default, 'projects_count': n}
+        if used_only and not used:
+            continue
+        items.append(row)
+    return items
+
+
+class MetadataView(APIView):
+    """Dropdown data + usage counts. Koi bhi logged-in user padh sakta hai (sirf GET)."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        role = role_of(user)
+
+        keys = [k for k, _, _ in METADATA_GROUPS]
+        group = (request.query_params.get('group') or '').strip().lower()
+        if group and group not in keys:
+            raise APIError(f"Invalid group '{group}'. Valid groups: {', '.join(keys)}.",
+                           status_code=400)
+
+        # Client ko profiles nahi dikhte (company ke internal roles hain)
+        if group == 'profiles' and role == 'Client':
+            raise APIError('You do not have permission to view profiles.', status_code=403)
+
+        used_only = (request.query_params.get('used') or '').strip().lower() in ('1', 'true', 'yes')
+
+        result = []
+        for key, name, endpoint in METADATA_GROUPS:
+            if group and key != group:
+                continue
+            if key == 'profiles' and role == 'Client':
+                continue
+            items = (_meta_profiles(user, role, used_only) if key == 'profiles'
+                     else _meta_lookup(user, key, used_only))
+            result.append({'key': key, 'name': name, 'endpoint': endpoint,
+                           'total_count': len(items), 'items': items})
+
+        return Response({'groups': result})

@@ -16,6 +16,7 @@ import difflib
 from .permissions import role_of
 from django.http import QueryDict
 from .access import visible_tl_assignments
+from .rbac import can 
 
 
 def copy_data(data):
@@ -260,8 +261,7 @@ class LookupValueSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
         return attrs
 
 MAX_PER_TYPE = 8
-CONTACT_TYPES = ('email', 'phone')
-COMM_KEYS = {'id', 'contact_type', 'value', 'is_primary', 'label', 'remove'}
+COMM_KEYS = {'id', 'email', 'phone', 'is_primary', 'label', 'remove'}
 ADDR_KEYS = {'id', 'label', 'address_line1', 'address_line2', 'city', 'state', 'country',
              'zip_code', 'is_primary', 'remove'}
 ADDR_REQUIRED = {'address_line1': 'Address line 1', 'city': 'City', 'state': 'State',
@@ -287,15 +287,18 @@ def _flag(item, key, field):
     return value
 
 
-def _clean_value(ctype, value):
-    value = str(value or '').strip()
-    if ctype == 'email':
-        value = value.lower()
-        try:
-            django_validate_email(value)
-        except DjangoValidationError:
-            _err('communications', 'Enter a valid email address.')
-    elif not value.isdecimal() or len(value) != 10:
+def _clean_email(value):
+    value = str(value or '').strip().lower()
+    try:
+        django_validate_email(value)
+    except DjangoValidationError:
+        _err('communications', 'Enter a valid email address.')
+    return value
+
+
+def _clean_phone(value):
+    value = str(value).strip()
+    if not (value.isascii() and value.isdecimal() and len(value) == 10):
         _err('communications', 'Phone number must be exactly 10 digits.')
     return value
 
@@ -303,7 +306,7 @@ def _clean_value(ctype, value):
 def clean_communications(items, user=None):
     if not isinstance(items, list):
         _err('communications', 'communications must be a list.')
-    rows, seen = [], set()
+    rows, seen_email, seen_phone = [], set(), set()
     for item in items:
         if not isinstance(item, dict):
             _err('communications', 'Each contact must be an object.')
@@ -313,82 +316,96 @@ def clean_communications(items, user=None):
         cid = _item_id(item, 'communications')
         remove = _flag(item, 'remove', 'communications')
         primary = _flag(item, 'is_primary', 'communications')
-        if not cid and user and not remove:
+
+        # remove: sirf id chahiye
+        if remove:
+            if not cid:
+                _err('communications', 'Send the id of the contact you want to remove.')
+            if primary:
+                _err('communications', 'A contact cannot be removed and made primary together.')
+            if not (user and user.communications.filter(pk=cid, is_active=True).exists()):
+                _err('communications', 'Contact not found for this user.')
+            rows.append({'id': cid, 'remove': True, 'is_primary': False})
+            continue
+
+        # id nahi di par wahi email is user ke paas pehle se hai to wahi row maan lo
+        if not cid and user and item.get('email'):
             same = user.communications.filter(
-                contact_type=item.get('contact_type'),
-                value__iexact=str(item.get('value') or '').strip(), is_active=True).first()
+                email__iexact=str(item['email']).strip(), is_active=True).first()
             cid = same.id if same else None
         if cid:
-            existing = user.communications.filter(pk=cid, is_active=True).first() if user else None
-            if not existing:
+            if not (user and user.communications.filter(pk=cid, is_active=True).exists()):
                 _err('communications', 'Contact not found for this user.')
-            ctype = existing.contact_type
-            if item.get('contact_type') and item['contact_type'] != ctype:
-                _err('communications', 'Contact type cannot be changed.')
-        else:
-            ctype = item.get('contact_type')
-            if ctype not in CONTACT_TYPES:
-                _err('communications', 'contact_type must be email or phone.')
-            if remove:
-                _err('communications', 'Send the id of the contact you want to remove.')
-            if 'value' not in item:
-                _err('communications', 'Value is required for a new contact.')
-        if remove and primary:
-            _err('communications', 'A contact cannot be removed and made primary together.')
+        elif not str(item.get('email') or '').strip():
+            _err('communications', 'Email is required in every contact. A phone number alone cannot be saved.')
+
         label = item.get('label')
         if label is not None and len(str(label).strip()) > 30:
             _err('communications', 'Label cannot be more than 30 characters.')
-        row = {'id': cid, 'contact_type': ctype, 'remove': remove, 'is_primary': primary,
-               'has_label': 'label' in item, 'label': (str(label).strip() or None) if label is not None else None}
-        if 'value' in item and not remove:
-            value = _clean_value(ctype, item['value'])
-            if (ctype, value) in seen:
-                _err('communications', f'This {ctype} is repeated in the request.')
-            seen.add((ctype, value))
-            taken = UserCommunication.objects.filter(contact_type=ctype, value__iexact=value, is_active=True)
+        row = {'id': cid, 'remove': False, 'is_primary': primary,
+               'has_label': 'label' in item,
+               'label': (str(label).strip() or None) if label is not None else None}
+
+        if 'email' in item:
+            if not str(item['email'] or '').strip():
+                _err('communications', 'Email cannot be empty.')
+            email = _clean_email(item['email'])
+            if email in seen_email:
+                _err('communications', 'This email is repeated in the request.')
+            seen_email.add(email)
+            taken = UserCommunication.objects.filter(email__iexact=email, is_active=True)
             if cid:
                 taken = taken.exclude(pk=cid)
-            if ctype == 'email':
-                other = User.objects.filter(email__iexact=value)
-                if user:
-                    other = other.exclude(pk=user.pk)
-                if other.exists():
-                    _err('communications', 'This email is already in use.')
-            if taken.exists():
-                _err('communications', 'This email is already in use.' if ctype == 'email'
-                     else 'This phone number is already in use.')
-            row['value'] = value
+            other = User.objects.filter(email__iexact=email)
+            if user:
+                other = other.exclude(pk=user.pk)
+            if taken.exists() or other.exists():
+                _err('communications', 'This email is already in use.')
+            row['email'] = email
+
+        if 'phone' in item:
+            if item['phone'] in (None, ''):
+                row['phone'] = None                      # phone hata diya / null
+            else:
+                phone = _clean_phone(item['phone'])
+                if phone in seen_phone:
+                    _err('communications', 'This phone number is repeated in the request.')
+                seen_phone.add(phone)
+                taken = UserCommunication.objects.filter(phone=phone, is_active=True)
+                if cid:
+                    taken = taken.exclude(pk=cid)
+                if taken.exists():
+                    _err('communications', 'This phone number is already in use.')
+                row['phone'] = phone
         rows.append(row)
 
-    for ctype in CONTACT_TYPES:
-        of_type = [r for r in rows if r['contact_type'] == ctype]
-        if sum(1 for r in of_type if r['is_primary'] and not r['remove']) > 1:
-            _err('communications', f'Only one primary {ctype} is allowed.')
-        current = user.communications.filter(contact_type=ctype, is_active=True).count() if user else 0
-        added = sum(1 for r in of_type if not r['id'] and not r['remove'])
-        removed = sum(1 for r in of_type if r['remove'])
-        if current + added - removed > MAX_PER_TYPE:
-            _err('communications', f'You can add at most {MAX_PER_TYPE} '
-                 f"{'emails' if ctype == 'email' else 'phone numbers'}.")
+    if sum(1 for r in rows if r['is_primary'] and not r['remove']) > 1:
+        _err('communications', 'Only one primary contact is allowed.')
+    current = user.communications.filter(is_active=True).count() if user else 0
+    added = sum(1 for r in rows if not r['id'] and not r['remove'])
+    removed = sum(1 for r in rows if r['remove'])
+    if current + added - removed > MAX_PER_TYPE:
+        _err('communications', f'You can add at most {MAX_PER_TYPE} contacts.')
     return rows
 
 
 def apply_communications(user, rows, actor):
     now = timezone.now()
     for row in [r for r in rows if not r['remove']]:
-        ctype = row['contact_type']
         if row['id']:
             comm = user.communications.get(pk=row['id'], is_active=True)
-            if 'value' in row:
-                comm.value = row['value']
+            if 'email' in row:
+                comm.email = row['email']
+            if 'phone' in row:
+                comm.phone = row['phone']
             if row['has_label']:
                 comm.label = row['label']
             comm.modified_by = actor
         else:
-            comm = UserCommunication(user=user, contact_type=ctype, value=row['value'],
+            comm = UserCommunication(user=user, email=row['email'], phone=row.get('phone'),
                                      label=row['label'], created_by=actor)
         if row['is_primary']:
-            others = user.communications.filter(contact_type=ctype, is_active=True, is_primary=True)
+            others = user.communications.filter(is_active=True, is_primary=True)
             if comm.pk:
                 others = others.exclude(pk=comm.pk)
             others.update(is_primary=False)
@@ -404,16 +421,26 @@ def apply_communications(user, rows, actor):
         comm.deleted_by = actor
         comm.save()
 
-    for ctype in CONTACT_TYPES:
-        active = user.communications.filter(contact_type=ctype, is_active=True)
-        if active.exists() and not active.filter(is_primary=True).exists():
-            first = active.order_by('id').first()
-            first.is_primary = True
-            first.save()
-        primary = active.filter(is_primary=True).first()
-        if primary:
-            setattr(user, ctype, primary.value)
-    user.save(update_fields=['email', 'phone'])
+    # primary na ho to pehla row primary; phir User ke email/phone usi se sync
+    active = user.communications.filter(is_active=True)
+    if active.exists() and not active.filter(is_primary=True).exists():
+        first = active.order_by('id').first()
+        first.is_primary = True
+        first.save()
+    primary = active.filter(is_primary=True).first()
+    fields = ['email', 'phone']
+    if primary:
+        old_email = (user.email or '').lower()          # badalne se pehle wali email
+        new_email = primary.email.lower()
+        user.email = primary.email
+        user.phone = primary.phone          # phone null ho to User.phone bhi null
+        # username apne aap bana tha (purani email jaisa) to naye email ke saath badlo.
+        # Apna alag username rakha ho, ya naya naam kisi aur ke paas ho, to mat chhedo.
+        if ((user.username or '').lower() == old_email and new_email != old_email
+                and not User.objects.filter(username__iexact=new_email).exclude(pk=user.pk).exists()):
+            user.username = new_email
+            fields.append('username')
+    user.save(update_fields=fields)
 
 
 def _plain(func, *args, **kwargs):
@@ -564,29 +591,6 @@ class UserSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
     def validate_company_name(self, value):
         return validate_general_text(value, 'Company name')
 
-    def validate_permanent_city(self, value):
-        return validate_letters_only(value, 'Permanent city')
-
-    def validate_permanent_state(self, value):
-        return validate_letters_only(value, 'Permanent state')
-
-    def validate_permanent_country(self, value):
-        return validate_letters_only(value, 'Permanent country')
-
-    def validate_current_city(self, value):
-        return validate_letters_only(value, 'Current city')
-
-    def validate_current_state(self, value):
-        return validate_letters_only(value, 'Current state')
-
-    def validate_current_country(self, value):
-        return validate_letters_only(value, 'Current country')
-
-    def validate_permanent_zip_code(self, value):
-        return validate_digits_only(value, 'Permanent zip code', exact_len=6)   # India PIN = 6 digits
-
-    def validate_current_zip_code(self, value):
-        return validate_digits_only(value, 'Current zip code', exact_len=6)
 
     def validate_phone(self, value):
         return validate_digits_only(value, 'Phone number', exact_len=10)        # India mobile = 10 digits
@@ -697,9 +701,9 @@ class UserSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
             ret.pop('modified_at', None)      # not modified yet, so do not show it
 
         ret['communications'] = [
-            {'id': c.id, 'contact_type': c.contact_type, 'value': c.value,
+            {'id': c.id, 'email': c.email, 'phone': c.phone,
              'is_primary': c.is_primary, 'label': c.label}
-            for c in instance.communications.filter(is_active=True).order_by('contact_type', '-is_primary', 'id')]
+            for c in instance.communications.filter(is_active=True).order_by('-is_primary', 'id')]
         ret['addresses'] = [
             {'id': a.id, 'label': a.label, 'address_line1': a.address_line1, 'address_line2': a.address_line2,
              'city': a.city, 'state': a.state, 'country': a.country, 'zip_code': a.zip_code,
@@ -717,9 +721,13 @@ class UserSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
             raw = data.get(key)
             if isinstance(raw, str):
                 try:
-                    data[key] = json.loads(raw)
+                    parsed = json.loads(raw)
                 except ValueError:
                     raise serializers.ValidationError({key: [f'{key} must be valid JSON.']})
+                if hasattr(data, 'setlist') and isinstance(parsed, list):
+                    data.setlist(key, parsed)        # form-data (QueryDict) me list ko seedha list banao
+                else:
+                    data[key] = parsed
         # 2. Remove unnecessary spaces from the beginning and end of string fields using .strip()
         for key in data:
             if isinstance(data[key], str):
@@ -796,16 +804,7 @@ class UserCreateSerializer(UserSerializer):
         profile = attrs.get('profiles')
         if profile and profile.name.lower() == 'client' and not (attrs.get('company_name') or '').strip():
             raise serializers.ValidationError({'company_name': 'Company name is required for a Client.'})
-        comms = attrs.get('communications', [])
-        base = []
-        for ctype in CONTACT_TYPES:
-            value = str(attrs.get(ctype) or '').strip().lower()
-            # jo value list mein pehle se hai, use dobara mat jodo
-            already = any(c.get('contact_type') == ctype
-                          and str(c.get('value', '')).strip().lower() == value for c in comms)
-            if value and not already:
-                base.append({'contact_type': ctype, 'value': value})
-        attrs = self._clean_extras(attrs, base)
+        attrs = self._clean_extras(attrs)
         return attrs
 
     def validate_username(self, value):
@@ -819,9 +818,13 @@ class UserCreateSerializer(UserSerializer):
         return value
 
     def to_internal_value(self, data):
-        # Upar email/phone na bheja ho to communications mein se utha lo
         if hasattr(data, 'keys'):
             data = copy_data(data)
+            # email/phone ek hi jagah se aayega: communications
+            for key in ('email', 'phone'):
+                if key in data:
+                    raise serializers.ValidationError(
+                        {key: 'Send email and phone inside "communications".'})
             comms = data.get('communications')
             if isinstance(comms, str):
                 try:
@@ -829,15 +832,18 @@ class UserCreateSerializer(UserSerializer):
                 except ValueError:
                     comms = None    # galat JSON ka error parent serializer dega
             if isinstance(comms, list):
-                for ctype in CONTACT_TYPES:
-                    if data.get(ctype):
-                        continue
-                    items = [c for c in comms if isinstance(c, dict)
-                             and c.get('contact_type') == ctype and c.get('value')]
-                    if items:
-                        # jispar is_primary true hai wo, warna list ka pehla
-                        chosen = next((c for c in items if c.get('is_primary') is True), items[0])
-                        data[ctype] = str(chosen['value']).strip()
+                rows = [c for c in comms if isinstance(c, dict)]
+                chosen = next((c for c in rows if c.get('is_primary') is True), None)
+                if not chosen and len(rows) == 1:
+                    chosen = rows[0]                 # ek hi row hai to wahi primary
+                if not chosen and len(rows) > 1:
+                    raise serializers.ValidationError(
+                        {'communications': ['Mark one contact as primary (is_primary: true).']})
+                if chosen:
+                    if chosen.get('email'):
+                        data['email'] = str(chosen['email']).strip()
+                    if chosen.get('phone'):
+                        data['phone'] = str(chosen['phone']).strip()
         return super().to_internal_value(data)
 
     @transaction.atomic
@@ -1466,8 +1472,8 @@ class ProjectTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
 
     def validate_team_leader(self, user):
         request = self.context.get('request')
-        if not request or role_of(request.user) not in ('Super Admin', 'Admin', 'Manager'):
-            raise serializers.ValidationError('Only a Super Admin, Admin or Manager can set the Team Leader.')
+        if not request or not can(request.user, 'projects.assign_team_leader'):
+            raise serializers.ValidationError('You do not have permission to set the Team Leader.')
         project = self.context.get('project') or self.instance.project
         if user and not project.team_leader_assignments.filter(team_leader=user, is_active=True).exists():
             raise serializers.ValidationError('This Team Leader is not assigned to the project.')

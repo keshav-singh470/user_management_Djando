@@ -102,19 +102,7 @@ class User(AbstractUser, AuditModel):
     image = models.ImageField(upload_to='users/', null=True, blank=True)
     blood_group = models.CharField(max_length=3, choices=BLOOD_CHOICES, blank=True, null=True)
     phone = models.CharField(max_length=15, blank=True, null=True)
-    permanent_address = models.CharField(max_length=200, blank=True, null=True)
-    permanent_address_2 = models.CharField(max_length=200, blank=True, null=True)
-    permanent_city = models.CharField(max_length=100, blank=True, null=True)
-    permanent_state = models.CharField(max_length=100, blank=True, null=True)
-    permanent_country = models.CharField(max_length=100, blank=True, null=True)
-    permanent_zip_code = models.CharField(max_length=20, blank=True, null=True)
-
-    current_address = models.CharField(max_length=200, blank=True, null=True)
-    current_address_2 = models.CharField(max_length=200, blank=True, null=True)
-    current_city = models.CharField(max_length=100, blank=True, null=True)
-    current_state = models.CharField(max_length=100, blank=True, null=True)
-    current_country = models.CharField(max_length=100, blank=True, null=True)
-    current_zip_code = models.CharField(max_length=20, blank=True, null=True)
+     
     emergency_contact_name = models.CharField(max_length=100, blank=True, null=True)
     emergency_contact_number = models.CharField(max_length=15, blank=True, null=True)
     emergency_contact_relationship = models.CharField(max_length=50, blank=True, null=True)
@@ -129,31 +117,26 @@ class User(AbstractUser, AuditModel):
         return self.email
 
 class UserCommunication(AuditModel):
-    """
-    User ka ek Email ya Phone entry. 'contact_type' batata hai kaunsa hai.
-    Har type (email/phone) ki sirf EK active primary ho sakti hai.
-    """
-    CONTACT_TYPES = [('email', 'Email'), ('phone', 'Phone')]
-
+    # Ek row = ek card: email zaroori, phone optional
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='communications')
-    contact_type = models.CharField(max_length=10, choices=CONTACT_TYPES)
-    value = models.CharField(max_length=254)
+    email = models.EmailField(max_length=254)
+    phone = models.CharField(max_length=10, blank=True, null=True)   # phone na ho to NULL
     is_primary = models.BooleanField(default=False)
-    label = models.CharField(max_length=30, blank=True, null=True)   # "Work", "Personal" (optional)
+    label = models.CharField(max_length=30, blank=True, null=True)   # "Work", "Personal"
 
     class Meta:
         ordering = ['-is_primary', '-created_at']
         constraints = [
-            models.UniqueConstraint(fields=['user', 'contact_type'],
-                                     condition=models.Q(is_primary=True, is_active=True),
-                                     name='unique_primary_contact_per_type'),
-            models.UniqueConstraint(fields=['contact_type', 'value'],
-                                     condition=models.Q(is_active=True),
-                                     name='unique_active_contact_value'),
+            # ek user ka sirf ek active primary
+            models.UniqueConstraint(fields=['user'], condition=models.Q(is_primary=True, is_active=True),name='unique_primary_contact_per_user'),
+            # ek active email dobara nahi
+            models.UniqueConstraint(fields=['email'],condition=models.Q(is_active=True),name='unique_active_contact_email'),
+            # ek active phone dobara nahi (NULL phone ko ignore)
+            models.UniqueConstraint(fields=['phone'],condition=models.Q(is_active=True, phone__isnull=False),name='unique_active_contact_phone'),
         ]
 
     def __str__(self):
-        return f"{self.contact_type}: {self.value}"
+        return f"{self.email} ({self.phone or 'no phone'})"
 
 
 class UserAddress(AuditModel):
@@ -404,3 +387,50 @@ def release_on_user_delete(sender, instance, **kwargs):
         assigned_manager=None, modified_by=instance.deleted_by, modified_at=now)
     ProjectDeveloperAssignment.objects.filter(developer=instance, is_active=True).update(
         is_active=False, deleted_by=instance.deleted_by, deleted_at=now)
+
+# ==========================================
+# PERMISSIONS: profile defaults, user extra, project access
+# ==========================================
+
+class ProfilePermission(models.Model):
+    """Profile ke default permissions (kis profile ko kya milta hai)."""
+    profile = models.ForeignKey(Profile, on_delete=models.CASCADE, related_name='permissions')
+    code = models.CharField(max_length=60)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['profile', 'code'], name='unique_profile_permission')]
+
+
+class UserPermission(models.Model):
+    """Ek user ki exception: extra dena (allow) ya cheenna (deny). expires_at khaali = jab tak hatao nahi."""
+    EFFECTS = [('allow', 'Allow'), ('deny', 'Deny')]
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='extra_permissions')
+    code = models.CharField(max_length=60)
+    effect = models.CharField(max_length=5, choices=EFFECTS, default='allow')
+    expires_at = models.DateTimeField(null=True, blank=True)
+    reason = models.CharField(max_length=200, blank=True, default='')
+    granted_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    modified_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['user', 'code'], name='unique_user_permission')]
+
+
+class ProjectAccess(models.Model):
+    """Super Admin ne kisi ko ek project par access diya: view / edit / full, din ke saath."""
+    LEVELS = [('view', 'View'), ('edit', 'Edit'), ('full', 'Full')]
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='shares')
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='project_shares')
+    level = models.CharField(max_length=4, choices=LEVELS, default='view')
+    expires_at = models.DateTimeField(null=True, blank=True)
+    note = models.CharField(max_length=200, blank=True, default='')
+    granted_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=['project', 'user'], condition=models.Q(revoked_at__isnull=True),
+            name='unique_active_project_access')]
