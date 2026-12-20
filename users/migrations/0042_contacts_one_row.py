@@ -16,7 +16,8 @@ def merge_rows(apps, schema_editor):
             r.phone = None
         if emails and phones:
             # primary phone (warna pehla phone) primary email wale row me
-            emails[0].phone = phones[0].value
+            digits = ''.join(ch for ch in phones[0].value if ch.isdigit())[-10:]   # sirf digits, aakhri 10 (country code hata ke)
+            emails[0].phone = digits if len(digits) == 10 else None
         for r in emails:
             r.save()
         # baaki purani rows (phone wali + inactive) hata do
