@@ -209,16 +209,17 @@ def put_replace(user, saved, actor):
             if r['id'] and 'phone' not in r:
                 user.communications.filter(pk=r['id'], is_active=True).update(phone=None)
 
-    keep = []
-    for r in saved.get('addresses', []):
-        found = user.addresses.filter(is_active=True)
-        if r['id']:
-            found = found.filter(pk=r['id'])
-        else:
-            found = found.filter(address_line1=r['values'].get('address_line1'),
-                                 zip_code=r['values'].get('zip_code'))
-        keep += found.values_list('id', flat=True)
-    user.addresses.filter(is_active=True).exclude(pk__in=keep).update(**removed)
+    if 'addresses' in saved:                  # addresses bheje hon tabhi replace; nahi bheje to jaise hain waise rahenge
+        keep = []
+        for r in saved['addresses']:
+            found = user.addresses.filter(is_active=True)
+            if r['id']:
+                found = found.filter(pk=r['id'])
+            else:
+                found = found.filter(address_line1=r['values'].get('address_line1'),
+                                     zip_code=r['values'].get('zip_code'))
+            keep += found.values_list('id', flat=True)
+        user.addresses.filter(is_active=True).exclude(pk__in=keep).update(**removed)
 
     apply_communications(user, [], actor)                    # naya primary set karta hai
     apply_addresses(user, [], actor)
