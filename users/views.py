@@ -1255,7 +1255,7 @@ class TaskCommentDetailView(APIView):
     """
     GET    /api/comments/<id>/ -> Single comment
     PATCH  /api/comments/<id>/ -> Edit (only the author)
-    DELETE /api/comments/<id>/ -> Soft delete (author or Manager / Team Leader)
+    DELETE /api/comments/<id>/ -> Permanent delete (author, or anyone with comments.moderate)
     """
     permission_classes = [IsAuthenticated, IsNotClient]
 

@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "Project Management APIs (v9)",
-    "_postman_id": "pm-complete-suite-2026-v9",
+    "name": "Project Management APIs (v10)",
+    "_postman_id": "pm-complete-suite-2026-v10",
     "description": "Project Management API: complete test suite covering every endpoint in config/urls.py and users/urls.py.\nBefore you start: edit admin_email and admin_password in the collection variables (a user with the 'Super Admin' profile). Run the server (python manage.py runserver) and make sure migrations are applied (default Profiles and Lookup values exist).\nRun the whole collection in order (Runner), or folder by folder:\n1. Auth, Change Password, Logout, Health, Schema/Docs, OTP & Error Handling\n2. Setup: creates Manager, Manager Two, Team Leader, Team Leader Two, Developer, Developer Two, Human Resource, and Client users, then logs each in\n3. Users & Admin Set Password (CRUD, filters, PATCH is_active, soft/hard delete, restore, activate, deactivate, change/set password)\n4. Profiles (CRUD & default profile protection)\n5. Lookups (project_type, project_status, task_status, default & in-use protection)\n6. Clients (legacy /api/clients/ CRUD, filters, restore, activate, deactivate, hard delete)\n7. Projects, Team Leaders, Project Team & Project Activity\n8. Tasks (including nested /projects/<id>/tasks/<id>/), Task Developers, SubTasks (including nested /tasks/<id>/subtasks/<id>/), Task Activity, Work Views & Dashboards (/api/dashboard/, /api/dashboard/projects-overview/)\n9. Task Comments & Task Attachments\n10. Access Control (role-based visibility & write permissions)\n11. Bulk Update & Bulk Delete (/api/bulk/update/, /api/bulk/delete/)\n12. Cleanup (optional hard-delete of test projects & test client)\nIds and tokens are saved automatically. Re-runs are fine: users and lookup values that already exist give 400 (accepted), titles use {{$timestamp}}.\nFile upload: tick the disabled file row in 'Create Project - With File' and 'Upload Task Attachment'.\nThrottle: 60/min anonymous, 300/min logged in. Swagger: http://127.0.0.1:8000/api/docs/",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
@@ -1178,6 +1178,158 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Admin Set Password - Spare User (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/{{spare_user_id}}/set-password/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"new_password\": \"SpareAdmin@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Admin Set Password - Cannot Set Own Password (403)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/{{admin_id}}/set-password/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"new_password\": \"SpareAdmin@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "HR Cannot Force Set Password (403)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{hr_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/{{spare_user_id}}/set-password/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"new_password\": \"SpareHR@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Developer Cannot Force Set Password (403)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{developer_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/{{spare_user_id}}/set-password/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"new_password\": \"SpareDev@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -2738,7 +2890,7 @@
       ]
     },
     {
-      "name": "3. Users & Password Management",
+      "name": "3. Users",
       "item": [
         {
           "name": "List Users (200, paginated)",
@@ -3316,44 +3468,6 @@
           ]
         },
         {
-          "name": "Admin Set Password - Spare User (200)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/{{spare_user_id}}/set-password/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"new_password\": \"SpareAdmin@123\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Login - Spare User With Admin-Set Password (200)",
           "request": {
             "method": "POST",
@@ -3382,120 +3496,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Admin Set Password - Cannot Set Own Password (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/{{admin_id}}/set-password/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"new_password\": \"SpareAdmin@123\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "HR Cannot Force Set Password (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{hr_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/{{spare_user_id}}/set-password/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"new_password\": \"SpareHR@123\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer Cannot Force Set Password (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/{{spare_user_id}}/set-password/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"new_password\": \"SpareDev@123\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -8884,6 +8884,44 @@
           ]
         },
         {
+          "name": "Manager Creates SubTask On Own Task (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{manager_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/tasks/{{mgr_task_id}}/subtasks/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA Mgr SubTask {{$timestamp}}\",\n  \"description\": \"Created by Manager on own task\",\n  \"assigned_developer\": \"{{dev_id}}\",\n  \"deadline_date\": \"2027-03-31\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Create SubTask - Past Deadline Rejected (400)",
           "request": {
             "method": "POST",
@@ -12134,6 +12172,534 @@
                 }
               }
             }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "16. Permissions & Project Access",
+      "item": [
+        {
+          "name": "List All Permissions Catalog (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/permissions/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('is array', () => pm.expect(j).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get My Effective Permissions (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/auth/permissions/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('has permissions', () => pm.expect(j.permissions).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Profile Permissions (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/profiles/{{default_profile_id}}/permissions/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Profile Permissions - PATCH (200)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/profiles/{{default_profile_id}}/permissions/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"add\": [\n    \"users.update\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Replace Profile Permissions - PUT (200)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/profiles/{{default_profile_id}}/permissions/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"permissions\": [\n    \"users.update\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get User Extra Permissions (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/users/{{dev_id}}/permissions/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Grant User Extra Permission - PATCH (200)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/{{dev_id}}/permissions/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"grant\": [\n    \"users.update\"\n  ],\n  \"days\": 7,\n  \"reason\": \"QA temporary grant\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Clear User Extra Permission - PATCH (200)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/users/{{dev_id}}/permissions/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clear\": [\n    \"users.update\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Project Access Shares (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/projects/{{project_id}}/access/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Grant Project Access Share (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/projects/{{project_id}}/access/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user\": \"{{manager2_id}}\",\n  \"level\": \"view\",\n  \"days\": 7,\n  \"note\": \"QA temporary view\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200 or 201', () => pm.expect([200, 201]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Remove Project Access Share (200)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/projects/{{project_id}}/access/{{manager2_id}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "17. Metadata (Dropdowns & Counts)",
+      "item": [
+        {
+          "name": "Get All Metadata Groups (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/metadata/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('has groups', () => pm.expect(j.groups).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Metadata - Project Status (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/metadata/?group=project_status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Metadata - Project Type Used Only (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/metadata/?group=project_type&used=true"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Metadata - Task Status (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/metadata/?group=task_status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Metadata - Profiles (Admin, 200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/metadata/?group=profiles"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Metadata - Profiles Hidden For Client (403)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{client_user_token}}"
+              }
+            ],
+            "url": "{{base_url}}/metadata/?group=profiles"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Metadata - Invalid Group (400)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/metadata/?group=bogus"
           },
           "event": [
             {
