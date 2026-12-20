@@ -38,6 +38,7 @@ class Migration(migrations.Migration):
                             field=models.EmailField(max_length=254, null=True)),
         migrations.AddField(model_name='usercommunication', name='phone',
                             field=models.CharField(max_length=10, blank=True, null=True)),
+        migrations.RunSQL('SET CONSTRAINTS ALL IMMEDIATE', migrations.RunSQL.noop),
         migrations.RunPython(merge_rows, migrations.RunPython.noop),
         migrations.RemoveField(model_name='usercommunication', name='contact_type'),
         migrations.RemoveField(model_name='usercommunication', name='value'),
