@@ -26,6 +26,7 @@ from .permissions import NO_PERMISSION
 from .rbac import (DEFAULTS, NEVER_DELEGATE, PERMISSIONS, SUPER_ADMIN, can, effective_permissions,
                    grantable_by, profile_codes, role_of)
 from .views import log_activity
+from django.contrib.auth.models import Permission
 
 
 # ---------------- chhote helpers ----------------
@@ -65,15 +66,33 @@ def _is_super_admin(user):
 
 # ---------------- 1. catalog aur meri permissions ----------------
 
+# Catalog me sirf kaam ke models dikhte hain (Django ke andar ke models nahi)
+CATALOG_MODELS = ['user', 'profile', 'lookupvalue', 'project', 'projecttask', 'subtask', 'taskcomment']
+
+
 class PermissionCatalogView(APIView):
-    """GET /api/permissions/ -> kaun kaun si permissions hoti hain."""
+    """GET /api/permissions/ -> model wise saari chaabiyan (id ke saath) aur wo kin profiles me hain. Sirf Super Admin."""
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        if not (_is_super_admin(request.user) or can(request.user, 'permissions.grant')):
+        if not _is_super_admin(request.user):
             raise APIError(NO_PERMISSION, status_code=403)
-        return Response([{'code': code, 'label': label, 'can_be_delegated': code not in NEVER_DELEGATE}
-                         for code, label in PERMISSIONS.items()])
+
+        perms = (Permission.objects
+                 .filter(content_type__app_label='users', content_type__model__in=CATALOG_MODELS)
+                 .select_related('content_type')
+                 .prefetch_related('profiles')          # ek hi extra query me saare profiles
+                 .order_by('id'))
+
+        grouped = {model: [] for model in CATALOG_MODELS}   # model ke hisaab se dabbe
+        for p in perms:
+            grouped[p.content_type.model].append({
+                'id': p.id,
+                'codename': p.codename,
+                'name': p.name,
+                'profiles': sorted(x.name for x in p.profiles.all() if x.name),   # ye chaabi kin kin ke gucchhe me hai
+            })
+        return Response({'models': [{'model': model, 'permissions': rows} for model, rows in grouped.items()]})
 
 
 class MyPermissionView(APIView):

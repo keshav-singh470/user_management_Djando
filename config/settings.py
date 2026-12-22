@@ -40,6 +40,11 @@ INSTALLED_APPS = [
 
 # Custom user model (sabse zaroori)
 AUTH_USER_MODEL = 'users.User'
+# Pehla: Django ka apna (admin login ke liye). Doosra: hamara, profile ke gucchhe wala.
+AUTHENTICATION_BACKENDS = [
+    'django.contrib.auth.backends.ModelBackend',
+    'users.rbac.ProfilePermissionBackend',
+]
 
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',

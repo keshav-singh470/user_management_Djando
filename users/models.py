@@ -1,5 +1,5 @@
 from django.conf import settings
-from django.contrib.auth.models import AbstractUser
+from django.contrib.auth.models import AbstractUser, Permission
 from django.db import models
 from django.db.models.functions import Lower
 from django.db.models.signals import post_save
@@ -50,7 +50,7 @@ class Profile(models.Model):
     modified_at = models.DateTimeField(auto_now=True, null=True, blank=True)
     modified_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
                                     null=True, blank=True, related_name='profile_modified')
-
+    permissions = models.ManyToManyField(Permission, blank=True, related_name='profiles')
     def __str__(self):
         return self.name or ""
 
@@ -200,6 +200,14 @@ class Project(AuditModel):
 
     class Meta:
         ordering = ['-id']
+        permissions = [
+            ('change_project_all', 'Can change every field of a project'),      # status/description ke alawa saare fields
+            ('assign_team_leader', 'Can assign Team Leaders to a project'),
+            ('assign_developers', 'Can assign Developers to a project'),
+            ('view_project_team', 'Can view project team and activity'),
+            ('view_dashboard', 'Can view the projects overview dashboard'),
+            ('view_inactive_records', 'Can see soft-deleted records'),
+        ]
 
     def __str__(self):
         client_name = self.client.first_name if self.client else "No Client"
@@ -325,6 +333,9 @@ class TaskComment(AuditModel):
 
     class Meta:
         ordering = ['-created_at']
+        permissions = [
+            ('moderate_taskcomment', 'Can delete comments of other users'),   # dusron ke comment hatana
+        ]
 
     def __str__(self):
         return f"Comment on {self.task.title}"
@@ -394,7 +405,7 @@ def release_on_user_delete(sender, instance, **kwargs):
 
 class ProfilePermission(models.Model):
     """Profile ke default permissions (kis profile ko kya milta hai)."""
-    profile = models.ForeignKey(Profile, on_delete=models.CASCADE, related_name='permissions')
+    profile = models.ForeignKey(Profile, on_delete=models.CASCADE, related_name='old_permissions')
     code = models.CharField(max_length=60)
 
     class Meta:
