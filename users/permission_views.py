@@ -19,12 +19,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework import status
 
-from .access import LEVELS, active_shares, project_level, visible_projects, visible_users
+from .access import LEVELS, active_shares, project_level, visible_projects
 from .exceptions import APIError
-from .models import Profile, Project, ProfilePermission, ProjectAccess, User, UserPermission
+from .models import Profile, Project, ProjectAccess, User
 from .permissions import NO_PERMISSION
-from .rbac import (DEFAULTS, NEVER_DELEGATE, PERMISSIONS, SUPER_ADMIN, can, effective_permissions,
-                   grantable_by, profile_codes, role_of)
+from .rbac import SUPER_ADMIN, can, role_of
 from .views import log_activity
 from django.contrib.auth.models import Permission
 
@@ -36,18 +35,6 @@ def _who(user):
         return None
     return {'id': user.id, 'name': f'{user.first_name} {user.last_name}'.strip() or user.email,
             'role': role_of(user)}
-
-
-def _codes(value, field):
-    """['users.update', ...] ko check karta hai. Galat code par saaf message."""
-    if value is None:
-        return []
-    if not isinstance(value, list) or not all(isinstance(c, str) for c in value):
-        raise APIError(f'{field} must be a list of permission codes, for example ["users.update"].')
-    bad = [c for c in value if c not in PERMISSIONS]
-    if bad:
-        raise APIError(f"Unknown permission: {', '.join(bad)}.", hint='See all codes: GET /api/permissions/')
-    return list(dict.fromkeys(value))
 
 
 def _expiry(data):
@@ -96,26 +83,72 @@ class PermissionCatalogView(APIView):
 
 
 class MyPermissionView(APIView):
-    """GET /api/auth/permissions/ -> frontend isse button dikhata / chhupata hai."""
+    """GET /api/auth/permissions/ -> frontend isse button dikhata / chhupata hai (model wise)."""
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        shares = active_shares(request.user).select_related('project')
+        user = request.user
+        everything = _is_super_admin(user)
+        if everything:
+            perms = Permission.objects.filter(content_type__app_label='users',
+                                              content_type__model__in=CATALOG_MODELS)
+        elif user.profiles_id:
+            perms = user.profiles.permissions.filter(content_type__app_label='users',
+                                                     content_type__model__in=CATALOG_MODELS)
+        else:
+            perms = Permission.objects.none()
+
+        models = {}                                   # {"project": ["add_project", "view_project"], ...}
+        for p in perms.select_related('content_type').order_by('id'):
+            models.setdefault(p.content_type.model, []).append(p.codename)
+
+        shares = active_shares(user).select_related('project')
         return Response({
-            'role': role_of(request.user),
-            'permissions': sorted(effective_permissions(request.user)),
+            'role': role_of(user),
+            'all_permissions': everything,            # True = Super Admin, sab kuch
+            'permissions': models,
             'project_access': [{'project': {'id': s.project_id, 'title': s.project.title},
                                 'level': s.level, 'expires_at': s.expires_at} for s in shares],
         })
 
 
-# ---------------- 2. profile ke default permissions (sirf Super Admin) ----------------
+# ---------------- 2. profile ke gucchhe me chaabi jodna / hatana (sirf Super Admin) ----------------
+
+def _perm_ids(values, field):
+    """[12, "view_project", "users.add_subtask"] ko chaabiyon ki id ke set me badalta hai.
+    id ya codename dono chalte hain. Catalog me jo nahi, wo galat maani jayegi."""
+    if values is None:
+        return set()
+    if not isinstance(values, list):
+        raise APIError(f'{field} must be a list of permission ids or names, for example [12, "view_project"].')
+    catalog = Permission.objects.filter(content_type__app_label='users', content_type__model__in=CATALOG_MODELS)
+    by_id = {p.id: p for p in catalog}
+    by_code = {p.codename: p for p in catalog}
+
+    found, bad = set(), []
+    for item in values:
+        perm = None
+        if isinstance(item, int) and not isinstance(item, bool):
+            perm = by_id.get(item)
+        elif isinstance(item, str):
+            text = item.strip()
+            if text.startswith('users.'):
+                text = text[len('users.'):]                 # "users.add_project" bhi chalega
+            perm = by_id.get(int(text)) if text.isdecimal() else by_code.get(text)
+        if perm is None:
+            bad.append(item)
+        else:
+            found.add(perm.id)
+    if bad:
+        raise APIError(f"Unknown permission: {', '.join(str(b) for b in bad)}.")
+    return found
+
 
 class ProfilePermissionView(APIView):
     """
-    GET   /api/profiles/<id>/permissions/ -> is profile ke default permissions
-    PATCH {"add": ["users.update"], "remove": ["tasks.create"]}
-    PUT   {"permissions": ["users.update", ...]}   (poori list replace; system profile par khaali list = code defaults)
+    GET   /api/profiles/<id>/permissions/ -> is profile ke gucchhe me kaun si chaabiyan (model wise)
+    PATCH {"add": [12, "view_project"], "remove": ["delete_project"]}
+    PUT   {"permissions": [12, "view_project", ...]}   (poora gucchha replace)
     """
     permission_classes = [IsAuthenticated]
 
@@ -126,28 +159,36 @@ class ProfilePermissionView(APIView):
         if profile is None:
             raise APIError(f'Profile with id {pk} is not available.', status_code=404,
                            hint='Use GET /api/profiles/ to see valid ids.')
-        if (profile.name or '').lower() == 'super admin':
-            raise APIError('Super Admin always has every permission.')
         return profile
 
+    def _block_super_admin(self, profile):
+        if (profile.name or '').lower() == 'super admin':
+            raise APIError('Super Admin always has every permission.')
+
     def _payload(self, profile):
-        saved = ProfilePermission.objects.filter(profile=profile).exists()
+        if (profile.name or '').lower() == 'super admin':
+            return {'profile': {'id': profile.id, 'name': profile.name}, 'all_permissions': True}
+        perms = list(profile.permissions.filter(content_type__app_label='users',
+                                                content_type__model__in=CATALOG_MODELS)
+                     .select_related('content_type').order_by('id'))
+        grouped = {}
+        for p in perms:
+            grouped.setdefault(p.content_type.model, []).append(
+                {'id': p.id, 'codename': p.codename, 'name': p.name})
         return {'profile': {'id': profile.id, 'name': profile.name},
-                'permissions': sorted(profile_codes(profile)),
-                'using_code_defaults': not saved and (profile.name or '').lower() in DEFAULTS}
+                'total': len(perms),
+                'models': [{'model': m, 'permissions': rows} for m, rows in grouped.items()]}
 
     @transaction.atomic
-    def _save(self, request, profile, codes):
-        before = profile_codes(profile)
-        ProfilePermission.objects.filter(profile=profile).delete()
-        ProfilePermission.objects.bulk_create([ProfilePermission(profile=profile, code=c) for c in sorted(codes)])
-        after = profile_codes(profile)
-        if before == after:
+    def _save(self, request, profile, new_ids):
+        before = set(profile.permissions.values_list('id', flat=True))
+        if before == new_ids:
             return Response({'message': 'No changes detected. Data is already up to date.', **self._payload(profile)})
-        added, removed = sorted(after - before), sorted(before - after)
+        profile.permissions.set(new_ids)                    # gucchha naye hisaab se
+        names = lambda ids: ', '.join(sorted(Permission.objects.filter(id__in=ids).values_list('codename', flat=True)))
         log_activity(request.user, 'updated',
-                     f'Changed default permissions of profile "{profile.name}": '
-                     f'+[{", ".join(added)}] -[{", ".join(removed)}]')
+                     f'Changed permissions of profile "{profile.name}": '
+                     f'+[{names(new_ids - before)}] -[{names(before - new_ids)}]')
         return Response({'message': 'Profile permissions updated.', **self._payload(profile)})
 
     def get(self, request, pk):
@@ -155,96 +196,25 @@ class ProfilePermissionView(APIView):
 
     def patch(self, request, pk):
         profile = self._profile(request, pk)
-        add, remove = _codes(request.data.get('add'), 'add'), _codes(request.data.get('remove'), 'remove')
+        self._block_super_admin(profile)
+        add, remove = _perm_ids(request.data.get('add'), 'add'), _perm_ids(request.data.get('remove'), 'remove')
         if not add and not remove:
-            raise APIError('Send "add" or "remove", for example {"add": ["users.update"]}.')
-        if set(add) & set(remove):
+            raise APIError('Send "add" or "remove", for example {"add": ["view_project"]}.')
+        if add & remove:
             raise APIError('The same permission is in both add and remove.')
-        return self._save(request, profile, (profile_codes(profile) | set(add)) - set(remove))
+        current = set(profile.permissions.values_list('id', flat=True))
+        return self._save(request, profile, (current | add) - remove)
 
     def put(self, request, pk):
         profile = self._profile(request, pk)
+        self._block_super_admin(profile)
         if 'permissions' not in request.data:
             raise APIError('PUT also needs: permissions.')
-        return self._save(request, profile, set(_codes(request.data.get('permissions'), 'permissions')))
+        return self._save(request, profile, _perm_ids(request.data.get('permissions'), 'permissions'))
 
 
-# ---------------- 3. ek user ki extra permissions ----------------
 
-class UserPermissionView(APIView):
-    """
-    GET   /api/users/<id>/permissions/
-    PATCH {"grant": ["users.update"], "deny": ["users.delete"], "clear": ["tasks.create"],
-           "days": 7, "reason": "HR cover"}
-      grant = extra dena, deny = profile se milti permission cheenna, clear = exception hatana
-      days nahi diya to jab tak hatao nahi.
-    """
-    permission_classes = [IsAuthenticated]
-
-    def _target(self, request, pk):
-        actor = request.user
-        if not (_is_super_admin(actor) or can(actor, 'permissions.grant')):
-            raise APIError('You do not have permission to manage user permissions.', status_code=403)
-        if not visible_users(actor).filter(pk=pk, is_active=True).exists():
-            raise APIError('User not found.', status_code=404)
-        target = User.objects.get(pk=pk)
-        if role_of(target) == SUPER_ADMIN:
-            raise APIError('Super Admin always has every permission.')
-        if not _is_super_admin(actor):
-            if target.pk == actor.pk:
-                raise APIError('You cannot change your own permissions.', status_code=403)
-            if role_of(target) == 'Admin':
-                raise APIError("Only a Super Admin can change an Admin's permissions.", status_code=403)
-        return target
-
-    def _payload(self, target):
-        now = timezone.now()
-        target._perm_cache = None                      # taaza hisaab
-        rows = target.extra_permissions.select_related('granted_by').order_by('code')
-        return {
-            'user': _who(target),
-            'profile_defaults': sorted(profile_codes(target.profiles)),
-            'exceptions': [{'code': r.code, 'effect': r.effect, 'expires_at': r.expires_at,
-                            'expired': bool(r.expires_at and r.expires_at <= now),
-                            'reason': r.reason or None, 'granted_by': _who(r.granted_by)} for r in rows],
-            'effective': sorted(effective_permissions(target)),
-        }
-
-    def get(self, request, pk):
-        return Response(self._payload(self._target(request, pk)))
-
-    @transaction.atomic
-    def patch(self, request, pk):
-        target = self._target(request, pk)
-        data = request.data
-        grant, deny, clear = (_codes(data.get(k), k) for k in ('grant', 'deny', 'clear'))
-        if not (grant or deny or clear):
-            raise APIError('Send at least one of: grant, deny, clear.')
-        if len(grant) + len(deny) + len(clear) != len(set(grant) | set(deny) | set(clear)):
-            raise APIError('The same permission is listed more than once.')
-        if not _is_super_admin(request.user):
-            not_allowed = sorted((set(grant) | set(deny) | set(clear)) - grantable_by(request.user))
-            if not_allowed:
-                raise APIError('You can only manage permissions that you have yourself. '
-                               f"Not allowed: {', '.join(not_allowed)}.", status_code=403)
-        expires = _expiry(data)
-        reason = str(data.get('reason') or '').strip()[:200]
-        for effect, codes in (('allow', grant), ('deny', deny)):
-            for code in codes:
-                UserPermission.objects.update_or_create(
-                    user=target, code=code,
-                    defaults={'effect': effect, 'expires_at': expires, 'reason': reason,
-                              'granted_by': request.user})
-        if clear:
-            UserPermission.objects.filter(user=target, code__in=clear).delete()
-        until = expires.strftime('%Y-%m-%d') if expires else 'until removed'
-        log_activity(request.user, 'granted',
-                     f'Permissions of {target.email}: give [{", ".join(grant)}], deny [{", ".join(deny)}], '
-                     f'clear [{", ".join(clear)}] ({until})')
-        return Response({'message': 'Permissions updated.', **self._payload(target)})
-
-
-# ---------------- 4. project-access (share) ----------------
+# ---------------- 3. project-access (share) ----------------
 
 def _can_share(actor):
     return _is_super_admin(actor) or can(actor, 'projects.share')

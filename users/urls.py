@@ -2,7 +2,7 @@ from django.urls import path
 from . import views
 from .views import MetadataView
 from rest_framework_simplejwt.views import TokenRefreshView
-from .permission_views import (PermissionCatalogView, MyPermissionView, ProfilePermissionView, UserPermissionView, ProjectAccessView, ProjectAccessRemoveView)
+from .permission_views import (PermissionCatalogView, MyPermissionView, ProfilePermissionView,  ProjectAccessView, ProjectAccessRemoveView)
 urlpatterns = [
     # Auth endpoints
     path('auth/login/', views.LoginView.as_view()),
@@ -18,7 +18,6 @@ urlpatterns = [
     path('permissions/', PermissionCatalogView.as_view()),
     path('auth/permissions/', MyPermissionView.as_view()),
     path('profiles/<int:pk>/permissions/', ProfilePermissionView.as_view()),
-    path('users/<int:pk>/permissions/', UserPermissionView.as_view()),
     path('projects/<int:pk>/access/', ProjectAccessView.as_view()),
     path('projects/<int:pk>/access/<int:user_id>/', ProjectAccessRemoveView.as_view()),
     path('metadata/', MetadataView.as_view(), name='metadata'),

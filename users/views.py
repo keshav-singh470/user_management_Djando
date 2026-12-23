@@ -92,7 +92,25 @@ def check_profile_assignable(request, new_profile):
     if allowed and role_of(request.user) not in allowed:
         raise APIError(f"Only a {' or '.join(allowed)} can give the '{new_profile.name}' profile.",
                        status_code=403, hint='Ask a Super Admin to do this.')
+def profile_empty_message(profile):
+    """Profile ke gucchhe me koi chaabi nahi ho to message, warna None. Super Admin profile alag (use sab milta hai)."""
+    if profile is None or (profile.name or '').lower() == 'super admin':
+        return None
+    if profile.permissions.exists():
+        return None
+    return (f"Profile '{profile.name}' has no permissions yet. "
+            f"Add permissions first: PATCH /api/profiles/{profile.id}/permissions/")
 
+
+def check_profile_has_permissions(profile):
+    message = profile_empty_message(profile)
+    if message:
+        raise APIError(message, status_code=400)
+
+def need_view(request, perm, what):
+    """GET se pehle: is user ke profile ke gucchhe me 'dekhne ki chaabi' hai ya nahi."""
+    if not request.user.has_perm(perm):
+        raise APIError(f'You do not have permission to view {what}.', status_code=403)
 
 def check_can_manage_user(request, target, action='change'):
     """Blocks e.g. HR from changing, deleting or restoring a Super Admin or Admin user."""
@@ -295,6 +313,7 @@ class UserListCreateView(APIView):
     permission_classes = [UserWritePermission]
 
     def get(self, request):
+        need_view(request, 'users.view_user', 'users')
         status_param = request.query_params.get('status')
         if status_param == 'inactive':
             users = visible_users(request.user).filter(status='Inactive').order_by('-id')
@@ -325,6 +344,7 @@ class UserListCreateView(APIView):
         serializer = UserCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         check_profile_assignable(request, serializer.validated_data.get('profiles'))
+        check_profile_has_permissions(serializer.validated_data.get('profiles'))
         user = serializer.save(created_by=request.user)
         send_welcome_email(user)
         return Response(UserSerializer(user).data, status=status.HTTP_201_CREATED)
@@ -348,6 +368,7 @@ class UserDetailView(APIView):
         return fetch_active(User, pk, 'User')
 
     def get(self, request, pk):
+        need_view(request, 'users.view_user', 'users')
         user = self.get_object(pk)
         if not user:
             return Response({'error': 'User not found'}, status=status.HTTP_404_NOT_FOUND)
@@ -416,6 +437,9 @@ class UserDetailView(APIView):
             serializer = UserSerializer(user, data=data, partial=True)
             serializer.is_valid(raise_exception=True)
             check_profile_assignable(request, serializer.validated_data.get('profiles'))
+            new_profile = serializer.validated_data.get('profiles')
+            if new_profile and new_profile != user.profiles:      # profile badal raha hai tabhi check
+                check_profile_has_permissions(new_profile)
             check_email_profile_rules(request, user, serializer.validated_data, request.method == 'PUT')
             serializer.save(modified_by=request.user)
             if request.method == 'PUT':
@@ -787,6 +811,7 @@ class ProjectListCreateView(APIView):
     permission_classes = [ProjectWritePermission]
     @extend_schema(responses=ProjectSerializer(many=True))
     def get(self, request):
+        need_view(request, 'users.view_project', 'projects')
         projects = apply_active_filter(
             request, visible_projects(request.user).prefetch_related(
                 'attachments', 'team_leader_assignments__team_leader__profiles').order_by('-id'))
@@ -856,6 +881,7 @@ class ProjectDetailView(APIView):
         return fetch_active(Project, pk, 'Project')
 
     def get(self, request, pk):
+        need_view(request, 'users.view_project', 'projects')
         project = self.get_object(pk)
         return Response(ProjectSerializer(
             project, context={'request': request, 'include_attachments': True}).data)
@@ -1014,6 +1040,7 @@ class ProjectTaskListCreateView(APIView):
                              f'POST /api/projects/{project_id}/restore/')
 
     def get(self, request, project_id):
+        need_view(request, 'users.view_projecttask', 'tasks')
         project = self.get_project(project_id)
         if not project:
             return Response({'error': 'Project not found'}, status=status.HTTP_404_NOT_FOUND)
@@ -1081,6 +1108,7 @@ class TaskListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        need_view(request, 'users.view_projecttask', 'tasks')
         tasks = apply_active_filter(
             request, visible_tasks(request.user).select_related('project')
                         .prefetch_related('developer_assignments__developer__profiles').order_by('-id'))
@@ -1145,6 +1173,7 @@ class ProjectTaskDetailView(APIView):
         return task
 
     def get(self, request, pk, project_id=None):
+        need_view(request, 'users.view_projecttask', 'tasks')
         task = self.get_object(pk, project_id)
         if not task:
             raise APIError('Task not found.', status_code=404)
@@ -1227,6 +1256,7 @@ class TaskCommentListCreateView(APIView):
                              f'PUT /api/tasks/{task_id}/activate/')
 
     def get(self, request, task_id):
+        need_view(request, 'users.view_taskcomment', 'comments')
         task = self.get_task(task_id)
         if not task:
             return Response({'error': 'Task not found'}, status=status.HTTP_404_NOT_FOUND)
@@ -1265,6 +1295,7 @@ class TaskCommentDetailView(APIView):
         return fetch_visible(TaskComment, comments, pk, 'Comment')
 
     def get(self, request, pk):
+        need_view(request, 'users.view_taskcomment', 'comments')
         comment = self.get_object(pk)
         if not comment:
             return Response({'error': 'Comment not found'}, status=status.HTTP_404_NOT_FOUND)
@@ -1821,6 +1852,7 @@ class SubTaskListCreateView(APIView):
                              f'PUT /api/tasks/{task_id}/activate/')
 
     def get(self, request, task_id):
+        need_view(request, 'users.view_subtask', 'sub-tasks')
         task = self.get_task(task_id)
         subtasks = apply_active_filter(
             request, visible_subtasks(request.user).filter(task=task)
@@ -1878,6 +1910,7 @@ class SubTaskDetailView(APIView):
         return subtask
 
     def get(self, request, pk, task_id=None):
+        need_view(request, 'users.view_subtask', 'sub-tasks')
         return Response(SubTaskSerializer(self.get_object(pk, task_id)).data)
 
     @transaction.atomic
@@ -1945,9 +1978,11 @@ class SubTaskListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        need_view(request, 'users.view_subtask', 'sub-tasks')
         subtasks = apply_active_filter(
             request, visible_subtasks(request.user).select_related(
                 'task', 'task__project', 'assigned_developer').order_by('-id'))
+         
 
         subtasks = apply_search(subtasks, request.query_params.get('search'),
                     ['title', 'description', 'task__title', 'task__project__title'])
@@ -2156,6 +2191,8 @@ class TaskAttachmentListCreateView(APIView):
 
     def get(self, request, task_id):
         task = self.get_task(request, task_id)
+        if not request.user.has_perm('users.view_projecttask'):
+            raise APIError('You do not have permission to view task files.', status_code=403)
         files = task.attachments.select_related('uploaded_by')
         return Response(TaskAttachmentSerializer(files, many=True, context={'request': request}).data)
 
@@ -2163,6 +2200,8 @@ class TaskAttachmentListCreateView(APIView):
         task = self.get_task(request, task_id)
         if not can_write_project(request.user, task.project):
             raise APIError('You have view-only access to this project.', status_code=403)
+        if not request.user.has_perm('users.view_projecttask'):
+            raise APIError('You do not have permission to view task files.', status_code=403)
         files = request.FILES.getlist('files')
         if not files:
             raise APIError('Attach at least one file in the form-data field "files".',
@@ -2626,6 +2665,9 @@ class BulkUpdateView(APIView):
                 new_profile = serializer.validated_data.get('profiles')
                 if new_profile and new_profile != instance.profiles and role != 'Super Admin':
                     errors.append({'id': obj_id, 'error': "Only a Super Admin can change the profile."})
+                    continue
+                if new_profile and new_profile != instance.profiles and profile_empty_message(new_profile):
+                    errors.append({'id': obj_id, 'error': profile_empty_message(new_profile)})
                     continue
                 
             serializer.save(**extra)

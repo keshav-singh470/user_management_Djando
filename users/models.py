@@ -403,30 +403,6 @@ def release_on_user_delete(sender, instance, **kwargs):
 # PERMISSIONS: profile defaults, user extra, project access
 # ==========================================
 
-class ProfilePermission(models.Model):
-    """Profile ke default permissions (kis profile ko kya milta hai)."""
-    profile = models.ForeignKey(Profile, on_delete=models.CASCADE, related_name='old_permissions')
-    code = models.CharField(max_length=60)
-
-    class Meta:
-        constraints = [models.UniqueConstraint(fields=['profile', 'code'], name='unique_profile_permission')]
-
-
-class UserPermission(models.Model):
-    """Ek user ki exception: extra dena (allow) ya cheenna (deny). expires_at khaali = jab tak hatao nahi."""
-    EFFECTS = [('allow', 'Allow'), ('deny', 'Deny')]
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='extra_permissions')
-    code = models.CharField(max_length=60)
-    effect = models.CharField(max_length=5, choices=EFFECTS, default='allow')
-    expires_at = models.DateTimeField(null=True, blank=True)
-    reason = models.CharField(max_length=200, blank=True, default='')
-    granted_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
-    created_at = models.DateTimeField(auto_now_add=True)
-    modified_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        constraints = [models.UniqueConstraint(fields=['user', 'code'], name='unique_user_permission')]
-
 
 class ProjectAccess(models.Model):
     """Super Admin ne kisi ko ek project par access diya: view / edit / full, din ke saath."""
