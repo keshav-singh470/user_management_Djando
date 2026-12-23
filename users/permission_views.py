@@ -78,12 +78,10 @@ class PermissionCatalogView(APIView):
         perms = (Permission.objects
                  .filter(content_type__app_label='users', content_type__model__in=models)
                  .select_related('content_type')
-                 .prefetch_related('profiles')
                  .order_by('id'))
 
         # ---- filter 2: ?profile=9  ya  ?profile=Developer ----
         profile_q = request.query_params.get('profile')
-        profile = None
         if profile_q:
             if profile_q.isdecimal():
                 profile = Profile.objects.filter(pk=int(profile_q)).first()
@@ -92,22 +90,19 @@ class PermissionCatalogView(APIView):
             if profile is None:
                 raise APIError('Profile not found.', status_code=404)
             if (profile.name or '').lower() != 'super admin':
-                perms = perms.filter(profiles=profile)       # sirf is profile ke gucchhe ki chaabiyan
+                perms = perms.filter(profiles=profile)       # sirf is profile ki chaabiyan
 
-        grouped = {model: [] for model in models}            # model ke hisaab se dabbe
+        grouped = {}                                         # {"Project": [ {...}, {...} ], ...}
         for p in perms:
-            grouped[p.content_type.model].append({
+            model_name = p.content_type.model_class().__name__   # "Project", "ProjectTask"
+            grouped.setdefault(model_name, []).append({
                 'id': p.id,
+                'app_label': p.content_type.app_label,
+                'model': model_name,
                 'codename': p.codename,
                 'name': p.name,
-                'profiles': sorted(x.name for x in p.profiles.all() if x.name),
             })
-
-        rows = [{'model': m, 'permissions': r} for m, r in grouped.items()]
-        if profile:
-            rows = [x for x in rows if x['permissions']]     # profile filter me khali model chhupa do
-        return Response({'models': rows})
-
+        return Response({'permissions': grouped})
 
 class MyPermissionView(APIView):
     """GET /api/auth/permissions/ -> frontend isse button dikhata / chhupata hai (model wise)."""
