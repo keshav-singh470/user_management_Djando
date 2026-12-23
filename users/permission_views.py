@@ -65,21 +65,48 @@ class PermissionCatalogView(APIView):
         if not _is_super_admin(request.user):
             raise APIError(NO_PERMISSION, status_code=403)
 
+        # ---- filter 1: ?model=project  ya  ?model=project,subtask ----
+        models = CATALOG_MODELS
+        model_q = request.query_params.get('model')
+        if model_q:
+            wanted = [m.strip().lower() for m in model_q.split(',') if m.strip()]
+            bad = [m for m in wanted if m not in CATALOG_MODELS]
+            if bad:
+                raise APIError(f"Unknown model: {', '.join(bad)}. Valid: {', '.join(CATALOG_MODELS)}.")
+            models = wanted
+
         perms = (Permission.objects
-                 .filter(content_type__app_label='users', content_type__model__in=CATALOG_MODELS)
+                 .filter(content_type__app_label='users', content_type__model__in=models)
                  .select_related('content_type')
-                 .prefetch_related('profiles')          # ek hi extra query me saare profiles
+                 .prefetch_related('profiles')
                  .order_by('id'))
 
-        grouped = {model: [] for model in CATALOG_MODELS}   # model ke hisaab se dabbe
+        # ---- filter 2: ?profile=9  ya  ?profile=Developer ----
+        profile_q = request.query_params.get('profile')
+        profile = None
+        if profile_q:
+            if profile_q.isdecimal():
+                profile = Profile.objects.filter(pk=int(profile_q)).first()
+            else:
+                profile = Profile.objects.filter(name__iexact=profile_q.strip()).first()
+            if profile is None:
+                raise APIError('Profile not found.', status_code=404)
+            if (profile.name or '').lower() != 'super admin':
+                perms = perms.filter(profiles=profile)       # sirf is profile ke gucchhe ki chaabiyan
+
+        grouped = {model: [] for model in models}            # model ke hisaab se dabbe
         for p in perms:
             grouped[p.content_type.model].append({
                 'id': p.id,
                 'codename': p.codename,
                 'name': p.name,
-                'profiles': sorted(x.name for x in p.profiles.all() if x.name),   # ye chaabi kin kin ke gucchhe me hai
+                'profiles': sorted(x.name for x in p.profiles.all() if x.name),
             })
-        return Response({'models': [{'model': model, 'permissions': rows} for model, rows in grouped.items()]})
+
+        rows = [{'model': m, 'permissions': r} for m, r in grouped.items()]
+        if profile:
+            rows = [x for x in rows if x['permissions']]     # profile filter me khali model chhupa do
+        return Response({'models': rows})
 
 
 class MyPermissionView(APIView):
