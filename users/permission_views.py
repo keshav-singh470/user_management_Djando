@@ -54,7 +54,7 @@ def _is_super_admin(user):
 # ---------------- 1. catalog aur meri permissions ----------------
 
 # Catalog me sirf kaam ke models dikhte hain (Django ke andar ke models nahi)
-CATALOG_MODELS = ['user', 'profile', 'lookupvalue', 'project', 'projecttask', 'subtask', 'taskcomment']
+CATALOG_MODELS = ['user', 'profile', 'project', 'projecttask', 'subtask', 'taskcomment']
 
 
 class PermissionCatalogView(APIView):
