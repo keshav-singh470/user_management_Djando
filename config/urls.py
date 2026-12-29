@@ -1,11 +1,18 @@
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
-from django.urls import path, include, re_path
+from django.urls import path, include, re_path, resolve, Resolver404
 from django.http import JsonResponse
 import re
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
+def _slash_url_exists(path):
+    """Slash lagane ke baad URL sach me chalta hai? Catch-all (custom_404) ko 'chalta hua' mat maano."""
+    try:
+        match = resolve(path + '/')
+    except Resolver404:
+        return False
+    return match.func is not custom_404
 
 def custom_404(request, exception=None):
     parts = request.path.strip('/').split('/')
@@ -18,7 +25,7 @@ def custom_404(request, exception=None):
                 "Example: /api/projects/?is_active=false")
     elif any(re.fullmatch(r'-?\d+\.\d+', p) for p in parts):
         hint = "Ids must be whole numbers like 5, not decimals like 2.5."
-    elif not request.path.endswith('/'):
+    elif not request.path.endswith('/') and _slash_url_exists(request.path):
         hint = f"URLs in this API end with a slash. Try: {request.path}/"
     else:
         hint = ("Check the spelling of the URL. If it contains an id, the id must be a "
