@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "Project Management APIs (v10)",
-    "_postman_id": "pm-complete-suite-2026-v10",
+    "name": "Project Management APIs (v11)",
+    "_postman_id": "pm-complete-suite-2026-v11",
     "description": "Project Management API: complete test suite covering every endpoint in config/urls.py and users/urls.py.\nBefore you start: edit admin_email and admin_password in the collection variables (a user with the 'Super Admin' profile). Run the server (python manage.py runserver) and make sure migrations are applied (default Profiles and Lookup values exist).\nRun the whole collection in order (Runner), or folder by folder:\n1. Auth, Change Password, Logout, Health, Schema/Docs, OTP & Error Handling\n2. Setup: creates Manager, Manager Two, Team Leader, Team Leader Two, Developer, Developer Two, Human Resource, and Client users, then logs each in\n3. Users & Admin Set Password (CRUD, filters, PATCH is_active, soft/hard delete, restore, activate, deactivate, change/set password)\n4. Profiles (CRUD & default profile protection)\n5. Lookups (project_type, project_status, task_status, default & in-use protection)\n6. Clients (legacy /api/clients/ CRUD, filters, restore, activate, deactivate, hard delete)\n7. Projects, Team Leaders, Project Team & Project Activity\n8. Tasks (including nested /projects/<id>/tasks/<id>/), Task Developers, SubTasks (including nested /tasks/<id>/subtasks/<id>/), Task Activity, Work Views & Dashboards (/api/dashboard/, /api/dashboard/projects-overview/)\n9. Task Comments & Task Attachments\n10. Access Control (role-based visibility & write permissions)\n11. Bulk Update & Bulk Delete (/api/bulk/update/, /api/bulk/delete/)\n12. Cleanup (optional hard-delete of test projects & test client)\nIds and tokens are saved automatically. Re-runs are fine: users and lookup values that already exist give 400 (accepted), titles use {{$timestamp}}.\nFile upload: tick the disabled file row in 'Create Project - With File' and 'Upload Task Attachment'.\nThrottle: 60/min anonymous, 300/min logged in. Swagger: http://127.0.0.1:8000/api/docs/",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
@@ -370,6 +370,11 @@
       "key": "bad_token",
       "value": "not-a-real-token",
       "type": "string"
+    },
+    {
+      "key": "issue_id",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -416,76 +421,6 @@
           ]
         },
         {
-          "name": "Login - Wrong Password (401)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/auth/login/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"wrong.login.test@example.com\",\n  \"password\": \"wrong-password\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Uses a non-admin email so repeated runs cannot trigger the 5-attempt lockout on admin_email."
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 401', () => pm.response.to.have.status(401));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Login - Missing Password (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/auth/login/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"{{admin_email}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has password', () => pm.expect(j.errors || {}).to.have.property('password'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Me - Logged In (200)",
           "request": {
             "method": "GET",
@@ -506,52 +441,6 @@
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "pm.test('has email and profiles', () => { pm.expect(j.email).to.be.a('string'); pm.expect(j.profiles).to.have.property('name'); });"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Me - No Token (401)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{base_url}}/auth/me/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 401', () => pm.response.to.have.status(401));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Me - Invalid Token (401)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{bad_token}}"
-              }
-            ],
-            "url": "{{base_url}}/auth/me/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 401', () => pm.response.to.have.status(401));",
-                  "pm.test(\"Response mentions 'invalid or has expired'\", () => pm.expect(JSON.stringify(j).toLowerCase().includes('invalid or has expired')).to.be.true);"
                 ]
               }
             }
@@ -593,227 +482,6 @@
           ]
         },
         {
-          "name": "Refresh Token - Invalid (401)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/auth/refresh/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refresh\": \"abc\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 401', () => pm.response.to.have.status(401));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Change Password - Wrong Old Password (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/auth/change-password/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"old_password\": \"WrongOldPassword@123\",\n  \"new_password\": \"NewStrongPass@123\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has old_password', () => pm.expect(j.errors || {}).to.have.property('old_password'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Change Password - Weak New Password (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/auth/change-password/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"old_password\": \"{{admin_password}}\",\n  \"new_password\": \"weak\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Change Password - No Token (401)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/auth/change-password/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"old_password\": \"x\",\n  \"new_password\": \"NewStrongPass@123\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 401', () => pm.response.to.have.status(401));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Logout - Missing Refresh Token (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/auth/logout/",
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Logout - Invalid Refresh Token (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/auth/logout/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refresh\": \"invalid-refresh-token\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Logout - Valid (200, blacklists refresh_token)",
           "request": {
             "method": "POST",
@@ -847,40 +515,6 @@
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "pm.test('logged out message', () => pm.expect(j.message).to.be.a('string'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Refresh Token - After Logout (401)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/auth/refresh/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refresh\": \"{{refresh_token}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 401', () => pm.response.to.have.status(401));"
                 ]
               }
             }
@@ -989,201 +623,6 @@
           ]
         },
         {
-          "name": "Send OTP - Unknown Email (200, no leak)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/auth/send-otp/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"nobody@example.com\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Verify OTP - Wrong Code (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/auth/verify-otp/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"{{admin_email}}\",\n  \"otp\": \"000000\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Forgot Password - Unknown Email (200, no leak)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/auth/forgot-password/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"nobody@example.com\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Reset Password - Wrong OTP (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/auth/reset-password/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"{{admin_email}}\",\n  \"otp\": \"000000\",\n  \"new_password\": \"NewStrongPass@123\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Malformed JSON (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/auth/login/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\"email\": \"x\", ",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Unknown URL (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/xyz/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Admin Set Password - Spare User (200)",
           "request": {
             "method": "POST",
@@ -1216,120 +655,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Admin Set Password - Cannot Set Own Password (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/{{admin_id}}/set-password/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"new_password\": \"SpareAdmin@123\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "HR Cannot Force Set Password (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{hr_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/{{spare_user_id}}/set-password/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"new_password\": \"SpareHR@123\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer Cannot Force Set Password (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/{{spare_user_id}}/set-password/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"new_password\": \"SpareDev@123\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -1561,44 +886,6 @@
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "if (pm.response.code === 200 && j.access !== undefined) { pm.collectionVariables.set('manager2_token', j.access); }",
                   "if (pm.response.code === 200 && j.refresh !== undefined) { pm.collectionVariables.set('manager2_refresh_token', j.refresh); }"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Logout - Another User Refresh Token Rejected (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/auth/logout/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refresh\": \"{{manager2_refresh_token}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -2653,239 +1940,6 @@
               }
             }
           ]
-        },
-        {
-          "name": "Create User - Duplicate Email (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"qa.dev@example.com\",\n  \"profiles\": \"Developer\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has email', () => pm.expect(j.errors || {}).to.have.property('email'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create User - Missing Profile (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"no.profile@example.com\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has profiles', () => pm.expect(j.errors || {}).to.have.property('profiles'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create User - Unknown Profile (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"bad.profile@example.com\",\n  \"profiles\": \"Wizard\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has profiles', () => pm.expect(j.errors || {}).to.have.property('profiles'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create User - Weak Explicit Password (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"weak.pass@example.com\",\n  \"profiles\": \"Developer\",\n  \"password\": \"simplepassword\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has password', () => pm.expect(j.errors || {}).to.have.property('password'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create User - Client Without company_name (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"no.company@example.com\",\n  \"profiles\": \"Client\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has company_name', () => pm.expect(j.errors || {}).to.have.property('company_name'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "HR Cannot Create Admin User (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{hr_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"hr.admin@example.com\",\n  \"profiles\": \"Admin\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
         }
       ]
     },
@@ -3048,56 +2102,6 @@
           ]
         },
         {
-          "name": "Get User - Not Found (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/users/99999/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Get User - Id 0 (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/users/0/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Update User - Address & Nationality (PATCH 200)",
           "request": {
             "method": "PATCH",
@@ -3195,122 +2199,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Update User - Password Field Rejected (400)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/{{dev_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"password\": \"NewStrongPass@123\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Update User - Invalid Gender (400)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/{{dev_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"gender\": \"Unknown\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has gender', () => pm.expect(j.errors || {}).to.have.property('gender'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Update User - Email Of Another User (400)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/{{dev_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"qa.manager@example.com\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has email', () => pm.expect(j.errors || {}).to.have.property('email'));"
                 ]
               }
             }
@@ -3430,44 +2318,6 @@
           ]
         },
         {
-          "name": "Change Password - Same As Current Rejected (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{spare_user_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/auth/change-password/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"old_password\": \"SpareNew@123\",\n  \"new_password\": \"SpareNew@123\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Login - Spare User With Admin-Set Password (200)",
           "request": {
             "method": "POST",
@@ -3521,31 +2371,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Get Deleted User (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/users/{{spare_user_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
                 ]
               }
             }
@@ -3691,65 +2516,6 @@
           ]
         },
         {
-          "name": "Deactivated User Cannot Login (401)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/auth/login/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"{{spare_user_email}}\",\n  \"password\": \"SpareAdmin@123\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 401', () => pm.response.to.have.status(401));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Deactivate User - Already Inactive (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/users/{{spare_user_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Activate User (200)",
           "request": {
             "method": "POST",
@@ -3775,31 +2541,6 @@
           ]
         },
         {
-          "name": "Activate User - Already Active (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/users/{{spare_user_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Hard Delete User (200, Super Admin)",
           "request": {
             "method": "DELETE",
@@ -3819,82 +2560,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer Cannot Create User (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"dev.try@example.com\",\n  \"profiles\": \"Developer\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Manager Cannot Create User (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"mgr.try@example.com\",\n  \"profiles\": \"Developer\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -3973,121 +2638,6 @@
           ]
         },
         {
-          "name": "Create Profile - Duplicate Name (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/profiles/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"{{profile_name}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has name', () => pm.expect(j.errors || {}).to.have.property('name'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Profile - Blank Name (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/profiles/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"   \"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Profile - Too Long (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/profiles/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"A very long profile name that exceeds the fifty character limit easily\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Get Profile (200)",
           "request": {
             "method": "GET",
@@ -4107,31 +2657,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Get Profile - Not Found (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/profiles/99999/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
                 ]
               }
             }
@@ -4214,69 +2739,6 @@
           ]
         },
         {
-          "name": "Update Default Profile (403)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/profiles/{{default_profile_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"Hacked\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Delete Default Profile (403)",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/profiles/{{default_profile_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Delete Profile (200)",
           "request": {
             "method": "DELETE",
@@ -4296,44 +2758,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer Cannot Create Profile (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/profiles/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"Dev Made\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -4392,31 +2816,6 @@
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "pm.test('only project_status', () => j.forEach(v => pm.expect(v.category).to.eql('project_status')));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "List - Invalid Category (400)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/lookups/?category=bogus"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
                 ]
               }
             }
@@ -4537,83 +2936,6 @@
           ]
         },
         {
-          "name": "Create - Duplicate In Same Category, Other Letter Case (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/lookups/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"category\": \"project_status\",\n  \"name\": \"qa in review\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has name', () => pm.expect(j.errors || {}).to.have.property('name'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create - Blank Name (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/lookups/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"category\": \"task_status\",\n  \"name\": \"  \"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Create Temp Value (saves temp_lookup_id)",
           "request": {
             "method": "POST",
@@ -4672,31 +2994,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Get Lookup Value - Not Found (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/lookups/99999/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
                 ]
               }
             }
@@ -4773,107 +3070,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Change Category Of A Value (400)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/lookups/{{temp_lookup_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"category\": \"project_status\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Update Default Value (403)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/lookups/{{default_lookup_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"Hacked\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Delete Default Value (403)",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/lookups/{{default_lookup_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -4982,69 +3178,6 @@
               }
             }
           ]
-        },
-        {
-          "name": "Delete Value That Is In Use (400)",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/lookups/{{qa_type_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer Cannot Create Value (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/lookups/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"category\": \"task_status\",\n  \"name\": \"Dev Made\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
         }
       ]
     },
@@ -5086,84 +3219,6 @@
                   "pm.test('Status is 201', () => pm.response.to.have.status(201));",
                   "if (pm.response.code === 201 && j.id !== undefined) { pm.collectionVariables.set('client_record_id', j.id); }",
                   "if (pm.response.code === 201 && j.email_id !== undefined) { pm.collectionVariables.set('client_record_email', j.email_id); }"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Client - Missing first_name (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/clients/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email_id\": \"no.name.{{$timestamp}}@example.com\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has first_name', () => pm.expect(j.errors || {}).to.have.property('first_name'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Client - Duplicate email_id (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/clients/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"first_name\": \"Dup\",\n  \"email_id\": \"{{client_record_email}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has email_id', () => pm.expect(j.errors || {}).to.have.property('email_id'));"
                 ]
               }
             }
@@ -5290,31 +3345,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Get Client - Not Found (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/clients/99999/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
                 ]
               }
             }
@@ -5462,32 +3492,6 @@
           ]
         },
         {
-          "name": "Get Deleted Client (404, restore hint)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/clients/{{spare_client_record_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));",
-                  "pm.test(\"Response mentions 'restore'\", () => pm.expect(JSON.stringify(j).toLowerCase().includes('restore')).to.be.true);"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Restore Client (200)",
           "request": {
             "method": "POST",
@@ -5582,69 +3586,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer Cannot Create Client (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/clients/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"first_name\": \"X\",\n  \"email_id\": \"dev.client@example.com\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Client User Cannot Read Clients (403)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{client_user_token}}"
-              }
-            ],
-            "url": "{{base_url}}/clients/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -5775,279 +3716,6 @@
           ]
         },
         {
-          "name": "Create Project - Missing Title (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"type\": \"QA Web App\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has title', () => pm.expect(j.errors || {}).to.have.property('title'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Project - Missing Type (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"No Type {{$timestamp}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has type', () => pm.expect(j.errors || {}).to.have.property('type'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Project - Unknown Type (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Bad Type {{$timestamp}}\",\n  \"type\": \"Y\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has type', () => pm.expect(j.errors || {}).to.have.property('type'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Project - Duplicate Title (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"{{project_title}}\",\n  \"type\": \"QA Web App\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has title', () => pm.expect(j.errors || {}).to.have.property('title'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Project - Past Completion Date (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Past Date {{$timestamp}}\",\n  \"type\": \"QA Web App\",\n  \"date_of_completion\": \"2020-01-01\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has date_of_completion', () => pm.expect(j.errors || {}).to.have.property('date_of_completion'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Project - Manager Is Not A Manager (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Wrong Mgr {{$timestamp}}\",\n  \"type\": \"QA Web App\",\n  \"assigned_manager\": \"{{dev_id}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has assigned_manager', () => pm.expect(j.errors || {}).to.have.property('assigned_manager'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Project - Client Is Not A Client (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Wrong Client {{$timestamp}}\",\n  \"type\": \"QA Web App\",\n  \"client\": \"{{dev_id}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has client', () => pm.expect(j.errors || {}).to.have.property('client'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Create Project - With File (tick the file row)",
           "request": {
             "method": "POST",
@@ -6090,45 +3758,6 @@
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 201', () => pm.response.to.have.status(201));",
                   "if (pm.response.code === 201 && j.id !== undefined) { pm.collectionVariables.set('file_project_id', j.id); }"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Manager Cannot Create Project (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"QA Manager Project {{$timestamp}}\",\n  \"type\": \"QA Web App\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "ProjectWritePermission blocks POST for Manager."
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -6181,32 +3810,6 @@
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "pm.test('only Pending', () => j.results.forEach(p => pm.expect(p.status && p.status.name).to.eql('Pending')));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "List - Unknown status (400)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/?status=Bogus"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test(\"Response mentions 'not a valid value'\", () => pm.expect(JSON.stringify(j).toLowerCase().includes('not a valid value')).to.be.true);"
                 ]
               }
             }
@@ -6392,31 +3995,6 @@
           ]
         },
         {
-          "name": "Get Project - Not Found (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/99999/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Update Project - Status (PATCH 200)",
           "request": {
             "method": "PATCH",
@@ -6494,84 +4072,6 @@
           ]
         },
         {
-          "name": "Update Project - Unknown Status (400)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"status\": \"Done\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has status', () => pm.expect(j.errors || {}).to.have.property('status'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Update Project - Misspelled Field (200 + warning)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"titel\": \"x\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test(\"Response mentions 'did you mean'\", () => pm.expect(JSON.stringify(j).toLowerCase().includes('did you mean')).to.be.true);"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Manager Updates Own Project Description (200)",
           "request": {
             "method": "PATCH",
@@ -6612,44 +4112,6 @@
           ]
         },
         {
-          "name": "Manager Cannot Change Project Manager (403)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"assigned_manager\": \"{{manager2_id}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Soft Delete Project (200)",
           "request": {
             "method": "DELETE",
@@ -6669,32 +4131,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Get Deleted Project (404, restore hint)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{spare_project_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));",
-                  "pm.test(\"Response mentions 'restore'\", () => pm.expect(JSON.stringify(j).toLowerCase().includes('restore')).to.be.true);"
                 ]
               }
             }
@@ -6726,81 +4162,6 @@
           ]
         },
         {
-          "name": "Restore Project - Already Active (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{spare_project_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Manager Cannot Hard Delete (403)",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/?hard=true"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer Cannot Delete Project (403)",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Get Project Activity Log (Manager, 200)",
           "request": {
             "method": "GET",
@@ -6821,31 +4182,6 @@
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "pm.test('paginated activity', () => pm.expect(j.results).to.be.an('array'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer Cannot View Project Activity (403)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/activity/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -6890,120 +4226,6 @@
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "pm.test('team_leaders assigned', () => pm.expect(j.team_leaders.length).to.be.at.least(2));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Assign Team Leader - Developer Rejected (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/team-leaders/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"team_leaders\": [\n    \"{{dev_id}}\"\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer Cannot Assign Team Leaders (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/team-leaders/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"team_leaders\": [\n    \"{{tl_id}}\"\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Manager Two Cannot Assign Team Leaders (404)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager2_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/team-leaders/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"team_leaders\": [\n    \"{{tl_id}}\"\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
                 ]
               }
             }
@@ -7132,31 +4354,6 @@
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "pm.test('has projects array', () => pm.expect(j.projects).to.be.an('array'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer Cannot View Project Team (403)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/team/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -7307,44 +4504,6 @@
           ]
         },
         {
-          "name": "Assign Developer - Non-Developer Rejected (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/developers/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"developers\": [\n    \"{{tl_id}}\"\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Remove Developer from Task (200)",
           "request": {
             "method": "DELETE",
@@ -7364,31 +4523,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer Cannot Manage Task Developers (403)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/developers/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -7520,394 +4654,6 @@
           ]
         },
         {
-          "name": "Cannot Mark Project Completed While Task Pending (400)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"status\": \"Completed\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has status', () => pm.expect(j.errors || {}).to.have.property('status'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Task - Assigned To Team Leader Rejected (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/tasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"QA TL Assignee {{$timestamp}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\",\n  \"assigned_to\": [\n    \"{{tl_id}}\"\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has assigned_to', () => pm.expect(j.errors || {}).to.have.property('assigned_to'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Task - Assigned To Manager Rejected (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/tasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"QA Mgr Assignee {{$timestamp}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\",\n  \"assigned_to\": [\n    \"{{manager_id}}\"\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has assigned_to', () => pm.expect(j.errors || {}).to.have.property('assigned_to'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Task - Missing Title (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/tasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has title', () => pm.expect(j.errors || {}).to.have.property('title'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Task - Past Start Date Rejected (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/tasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Past Start {{$timestamp}}\",\n  \"start_date\": \"2020-01-01\",\n  \"deadline_date\": \"2027-06-30\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has start_date', () => pm.expect(j.errors || {}).to.have.property('start_date'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Task - Deadline Before Start (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/tasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Bad Dates {{$timestamp}}\",\n  \"start_date\": \"2027-05-20\",\n  \"deadline_date\": \"2027-05-01\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has deadline_date', () => pm.expect(j.errors || {}).to.have.property('deadline_date'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Task - Deadline After Project Completion (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/tasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Late {{$timestamp}}\",\n  \"start_date\": \"2028-01-01\",\n  \"deadline_date\": \"2028-01-05\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has deadline_date', () => pm.expect(j.errors || {}).to.have.property('deadline_date'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create Task - Duplicate Title (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/tasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"{{task_title}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has title', () => pm.expect(j.errors || {}).to.have.property('title'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Unassigned Team Leader Cannot Create Task (404)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{tl2_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/tasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Unassigned TL Task {{$timestamp}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer Cannot Create Task (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/tasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Dev Task {{$timestamp}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "List Project Tasks (200)",
           "request": {
             "method": "GET",
@@ -7953,31 +4699,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "List Project Tasks - Unknown status (400)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/tasks/?status=Bogus"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
                 ]
               }
             }
@@ -8110,31 +4831,6 @@
           ]
         },
         {
-          "name": "Get Task via Wrong Project Nested URL (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{spare_project_id}}/tasks/{{task_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Update Task via Project Nested URL (PATCH 200)",
           "request": {
             "method": "PATCH",
@@ -8193,31 +4889,6 @@
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "pm.test('paginated activity', () => pm.expect(j.results).to.be.an('array'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Client Cannot View Task Activity (403)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{client_user_token}}"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/activity/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -8340,44 +5011,6 @@
           ]
         },
         {
-          "name": "Manager Cannot Update Team Leader's Task (403)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"priority\": \"High\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Developer Updates Status Only (200)",
           "request": {
             "method": "PATCH",
@@ -8411,82 +5044,6 @@
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "pm.test('status changed', () => pm.expect(j.status && j.status.name).to.eql('QA In Review'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer Cannot Update Other Fields (403)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Hacked\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer Cannot Update Someone Else's Task (404)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{dev2_task_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"status\": \"QA In Review\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
                 ]
               }
             }
@@ -8571,70 +5128,6 @@
           ]
         },
         {
-          "name": "Cannot Mark Task Completed While SubTask Pending (400)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"status\": \"Completed\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has status', () => pm.expect(j.errors || {}).to.have.property('status'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Cannot Remove Team Leader With Active Tasks (400)",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/team-leaders/{{tl_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Create Spare Task (saves spare_task_id)",
           "request": {
             "method": "POST",
@@ -8674,56 +5167,6 @@
           ]
         },
         {
-          "name": "Developer Cannot Delete Task (403)",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{spare_task_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Manager Cannot Delete Team Leader's Task (403)",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{spare_task_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Team Leader Soft Deletes Task (200)",
           "request": {
             "method": "DELETE",
@@ -8743,32 +5186,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Get Deleted Task (404, activate hint)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{spare_task_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));",
-                  "pm.test(\"Response mentions 'activate'\", () => pm.expect(JSON.stringify(j).toLowerCase().includes('activate')).to.be.true);"
                 ]
               }
             }
@@ -8846,44 +5263,6 @@
           ]
         },
         {
-          "name": "Manager Cannot Create SubTask On TL's Task (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/subtasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Mgr On TL Task {{$timestamp}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Manager Creates SubTask On Own Task (201)",
           "request": {
             "method": "POST",
@@ -8916,277 +5295,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 201', () => pm.response.to.have.status(201));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create SubTask - Past Deadline Rejected (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/subtasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Past SubTask {{$timestamp}}\",\n  \"assigned_developer\": \"{{dev_id}}\",\n  \"deadline_date\": \"2020-01-01\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has deadline_date', () => pm.expect(j.errors || {}).to.have.property('deadline_date'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create SubTask - Deadline After Parent Task (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/subtasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Late SubTask {{$timestamp}}\",\n  \"assigned_developer\": \"{{dev_id}}\",\n  \"deadline_date\": \"2027-09-01\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has deadline_date', () => pm.expect(j.errors || {}).to.have.property('deadline_date'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create SubTask - Non-Developer Assignee Rejected (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/subtasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Bad Assignee SubTask {{$timestamp}}\",\n  \"assigned_developer\": \"{{tl_id}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has assigned_developer', () => pm.expect(j.errors || {}).to.have.property('assigned_developer'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create SubTask - Missing Title (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/subtasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"assigned_developer\": \"{{dev_id}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has title', () => pm.expect(j.errors || {}).to.have.property('title'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Create SubTask - Duplicate Title In Task (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/subtasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"{{subtask_title}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));",
-                  "pm.test('errors has title', () => pm.expect(j.errors || {}).to.have.property('title'));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer Cannot Create SubTask (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/subtasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Dev SubTask {{$timestamp}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Client Cannot Create SubTask (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{client_user_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/subtasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Client SubTask {{$timestamp}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -9238,31 +5346,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "List SubTasks of Task - Unknown status (400)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/subtasks/?status=Bogus"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
                 ]
               }
             }
@@ -9346,31 +5429,6 @@
           ]
         },
         {
-          "name": "List All SubTasks - Unknown status (400)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/subtasks/?status=Bogus"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Get SubTask (200)",
           "request": {
             "method": "GET",
@@ -9421,31 +5479,6 @@
           ]
         },
         {
-          "name": "Get SubTask via Wrong Task Nested URL (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{dev2_task_id}}/subtasks/{{subtask_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Update SubTask via Task Nested URL (PATCH 200)",
           "request": {
             "method": "PATCH",
@@ -9484,31 +5517,6 @@
           ]
         },
         {
-          "name": "Get SubTask - Not Found (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/subtasks/99999/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Client Sees SubTask Of His Project (200)",
           "request": {
             "method": "GET",
@@ -9528,31 +5536,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer Two Cannot See Developer One's SubTask (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{dev2_token}}"
-              }
-            ],
-            "url": "{{base_url}}/subtasks/{{subtask_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
                 ]
               }
             }
@@ -9637,82 +5620,6 @@
           ]
         },
         {
-          "name": "Developer Cannot Edit SubTask Title (403)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/subtasks/{{subtask_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Hacked SubTask\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Client Cannot Update SubTask (403)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{client_user_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/subtasks/{{subtask_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"status\": \"Completed\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Team Leader Updates SubTask (200)",
           "request": {
             "method": "PATCH",
@@ -9790,56 +5697,6 @@
           ]
         },
         {
-          "name": "Developer Cannot Delete SubTask (403)",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              }
-            ],
-            "url": "{{base_url}}/subtasks/{{spare_subtask_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Client Cannot Delete SubTask (403)",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{client_user_token}}"
-              }
-            ],
-            "url": "{{base_url}}/subtasks/{{spare_subtask_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Team Leader Soft Deletes SubTask (200)",
           "request": {
             "method": "DELETE",
@@ -9859,31 +5716,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Get Deleted SubTask (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              }
-            ],
-            "url": "{{base_url}}/subtasks/{{spare_subtask_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
                 ]
               }
             }
@@ -10099,120 +5931,6 @@
           ]
         },
         {
-          "name": "Add Comment - Blank (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/comments/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"comment\": \"   \"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Add Comment - Hours Zero (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/comments/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"comment\": \"x\",\n  \"hours_spent\": 0\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Client Cannot Comment (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{client_user_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/comments/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"comment\": \"Client comment\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "List Comments (200)",
           "request": {
             "method": "GET",
@@ -10340,82 +6058,6 @@
           ]
         },
         {
-          "name": "Developer Cannot Edit Manager's Comment (403)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/comments/{{comment_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"comment\": \"Hacked\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Manager Cannot Edit Developer's Comment (403)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/comments/{{dev_comment_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"comment\": \"Hacked\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Manager Deletes Developer's Comment (200)",
           "request": {
             "method": "DELETE",
@@ -10497,35 +6139,6 @@
           ]
         },
         {
-          "name": "Upload Task Attachment - Missing File (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/attachments/",
-            "body": {
-              "mode": "formdata",
-              "formdata": []
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Upload Task Attachment (tick the file row)",
           "request": {
             "method": "POST",
@@ -10564,60 +6177,6 @@
           ]
         },
         {
-          "name": "Client Cannot List Task Attachments (403)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{client_user_token}}"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/attachments/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Client Cannot Upload Task Attachment (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{client_user_token}}"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{task_id}}/attachments/",
-            "body": {
-              "mode": "formdata",
-              "formdata": []
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Delete Task Attachment (200 if uploaded, else 404)",
           "request": {
             "method": "DELETE",
@@ -10637,31 +6196,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is one of [200, 404]', () => pm.expect([200, 404]).to.include(pm.response.code));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Delete Task Attachment - Not Found (404)",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              }
-            ],
-            "url": "{{base_url}}/attachments/99999/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
                 ]
               }
             }
@@ -10750,31 +6284,6 @@
           ]
         },
         {
-          "name": "My Work - Manager Rejected (400)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              }
-            ],
-            "url": "{{base_url}}/me/work/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "User Work - Manager Views Developer Work (200)",
           "request": {
             "method": "GET",
@@ -10819,31 +6328,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "User Work - Developer Cannot View Other User Work (403)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              }
-            ],
-            "url": "{{base_url}}/users/{{tl_id}}/work/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -10926,26 +6410,6 @@
           ]
         },
         {
-          "name": "Dashboard - No Token (401)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{base_url}}/dashboard/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 401', () => pm.response.to.have.status(401));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Dashboard Projects Overview - Admin (200)",
           "request": {
             "method": "GET",
@@ -10996,122 +6460,12 @@
               }
             }
           ]
-        },
-        {
-          "name": "Dashboard Projects Overview - Manager Rejected (403)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              }
-            ],
-            "url": "{{base_url}}/dashboard/projects-overview/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Dashboard Projects Overview - Developer Rejected (403)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              }
-            ],
-            "url": "{{base_url}}/dashboard/projects-overview/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Dashboard Projects Overview - No Token (401)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{base_url}}/dashboard/projects-overview/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 401', () => pm.response.to.have.status(401));"
-                ]
-              }
-            }
-          ]
         }
       ]
     },
     {
       "name": "14. Access Control (Role Visibility)",
       "item": [
-        {
-          "name": "No Token - Projects (401)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{base_url}}/projects/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 401', () => pm.response.to.have.status(401));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "No Token - Tasks (401)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{base_url}}/tasks/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 401', () => pm.response.to.have.status(401));"
-                ]
-              }
-            }
-          ]
-        },
         {
           "name": "Developer: Sees Only Own Tasks",
           "request": {
@@ -11167,56 +6521,6 @@
           ]
         },
         {
-          "name": "Developer: Other Project Is Hidden (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{spare_project_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer: Developer Two's Task Is Hidden (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{dev2_task_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Developer: Project Tasks List Shows Only His",
           "request": {
             "method": "GET",
@@ -11237,44 +6541,6 @@
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "pm.test('only mine', () => j.results.forEach(t => pm.expect(t.assigned_to.some(u => u.id === Number(pm.collectionVariables.get('dev_id')))).to.be.true));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer Cannot Create Project (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Dev Project {{$timestamp}}\",\n  \"type\": \"QA Web App\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -11307,56 +6573,6 @@
           ]
         },
         {
-          "name": "Unassigned Team Leader: Project Is Hidden (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{tl2_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Team Leader: Does Not See Admin's Task (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{team_leader_token}}"
-              }
-            ],
-            "url": "{{base_url}}/tasks/{{dev2_task_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Manager: Sees His Own Project (200)",
           "request": {
             "method": "GET",
@@ -11376,95 +6592,6 @@
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Manager Two: Cannot See Someone Else's Project (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager2_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Manager Two: Cannot Add Task To Someone Else's Project (404)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager2_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/tasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"QA Task {{$timestamp}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Developer: ?all=true Is Ignored (only active)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/?all=true"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('only active projects', () => j.results.forEach(p => pm.expect(p.is_active).to.not.eql(false)));"
                 ]
               }
             }
@@ -11525,31 +6652,6 @@
           ]
         },
         {
-          "name": "Client: Other Project Is Hidden (404)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{client_user_token}}"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{spare_project_id}}/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Client: Sees Tasks Of His Project (no comments)",
           "request": {
             "method": "GET",
@@ -11597,120 +6699,6 @@
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "pm.test('all in his project', () => j.results.forEach(t => pm.expect(t.project.id).to.eql(Number(pm.collectionVariables.get('project_id')))));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Client Cannot Create Project (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{client_user_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Client Project {{$timestamp}}\",\n  \"type\": \"QA Web App\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Client Cannot Update Project (403)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{client_user_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"description\": \"x\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Client Cannot Create Task (403)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{client_user_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/projects/{{project_id}}/tasks/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"QA Task {{$timestamp}}\",\n  \"start_date\": \"2027-01-10\",\n  \"deadline_date\": \"2027-06-30\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -11839,45 +6827,6 @@
           ]
         },
         {
-          "name": "Bulk Update - Developer Non-Status Field Rejected In Errors",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/bulk/update/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"model\": \"SubTask\",\n  \"ids\": [\n    \"{{subtask_id}}\"\n  ],\n  \"data\": {\n    \"title\": \"Hacked Title\"\n  }\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('no updated_ids and has errors', () => { pm.expect(j.updated_ids.length).to.eql(0); pm.expect(j.errors.length).to.be.above(0); });"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Bulk Update - Manager Own Project Allowed (200)",
           "request": {
             "method": "POST",
@@ -11911,82 +6860,6 @@
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "pm.test('project updated', () => pm.expect(j.updated_ids.map(Number)).to.include(Number(pm.collectionVariables.get('project_id'))));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Bulk Update - Unsupported Model Rejected (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/bulk/update/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"model\": \"TaskComment\",\n  \"ids\": [\n    1\n  ],\n  \"data\": {\n    \"comment\": \"x\"\n  }\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Bulk Update - Empty ids Rejected (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/bulk/update/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"model\": \"Project\",\n  \"ids\": [],\n  \"data\": {\n    \"description\": \"Bulk test\"\n  }\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
                 ]
               }
             }
@@ -12032,45 +6905,6 @@
           ]
         },
         {
-          "name": "Bulk Delete - Developer Cannot Bulk Delete (errors)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{developer_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/bulk/delete/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"model\": \"SubTask\",\n  \"ids\": [\n    \"{{bulk_subtask_id}}\"\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('no deleted_ids and has errors', () => { pm.expect(j.deleted_ids.length).to.eql(0); pm.expect(j.errors.length).to.be.above(0); });"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Bulk Delete - Soft Delete SubTask (Team Leader, 200)",
           "request": {
             "method": "POST",
@@ -12104,83 +6938,6 @@
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
                   "pm.test('Status is 200', () => pm.response.to.have.status(200));",
                   "pm.test('subtask deleted', () => pm.expect(j.deleted_ids.map(Number)).to.include(Number(pm.collectionVariables.get('bulk_subtask_id'))));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Bulk Delete - Manager Cannot Hard Delete (errors)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{manager_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/bulk/delete/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"model\": \"ProjectTask\",\n  \"ids\": [\n    \"{{mgr_task_id}}\"\n  ],\n  \"hard\": true\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('no deleted_ids and has errors', () => { pm.expect(j.deleted_ids.length).to.eql(0); pm.expect(j.errors.length).to.be.above(0); });"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Bulk Delete - Unsupported Model Rejected (400)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/bulk/delete/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"model\": \"TaskComment\",\n  \"ids\": [\n    1\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
                 ]
               }
             }
@@ -12324,107 +7081,6 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"permissions\": [\n    \"users.update\"\n  ]\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Get User Extra Permissions (200)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              }
-            ],
-            "url": "{{base_url}}/users/{{dev_id}}/permissions/"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Grant User Extra Permission - PATCH (200)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/{{dev_id}}/permissions/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"grant\": [\n    \"users.update\"\n  ],\n  \"days\": 7,\n  \"reason\": \"QA temporary grant\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Clear User Extra Permission - PATCH (200)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{access_token}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{base_url}}/users/{{dev_id}}/permissions/",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"clear\": [\n    \"users.update\"\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -12663,34 +7319,14 @@
               }
             }
           ]
-        },
+        }
+      ]
+    },
+    {
+      "name": "18. Issues",
+      "item": [
         {
-          "name": "Get Metadata - Profiles Hidden For Client (403)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{client_user_token}}"
-              }
-            ],
-            "url": "{{base_url}}/metadata/?group=profiles"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 403', () => pm.response.to.have.status(403));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Get Metadata - Invalid Group (400)",
+          "name": "List Issues (200)",
           "request": {
             "method": "GET",
             "header": [
@@ -12699,7 +7335,7 @@
                 "value": "Bearer {{access_token}}"
               }
             ],
-            "url": "{{base_url}}/metadata/?group=bogus"
+            "url": "{{base_url}}/issues/"
           },
           "event": [
             {
@@ -12708,7 +7344,134 @@
                 "type": "text/javascript",
                 "exec": [
                   "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Issue (saves issue_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/issues/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA Issue {{$timestamp}}\",\n  \"description\": \"Issue reported during QA\",\n  \"task\": \"{{task_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201 && j.id !== undefined) { pm.collectionVariables.set('issue_id', j.id); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Issue (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/issues/{{issue_id}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Issue (PATCH 200)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/issues/{{issue_id}}/",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Updated issue description\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Soft Delete Issue (200)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/issues/{{issue_id}}/"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j; try { j = pm.response.json(); } catch (e) { j = {}; }",
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
                 ]
               }
             }

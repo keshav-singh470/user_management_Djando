@@ -63,6 +63,7 @@ class LookupValue(models.Model):
         ('project_type', 'Project Type'),
         ('project_status', 'Project Status'),
         ('task_status', 'Task Status'),
+        ('issue_status', 'Issue Status'),
     ]
 
     category = models.CharField(max_length=30, choices=CATEGORY_CHOICES)
@@ -400,7 +401,7 @@ def release_on_user_delete(sender, instance, **kwargs):
         is_active=False, deleted_by=instance.deleted_by, deleted_at=now)
 
 # ==========================================
-# PERMISSIONS: profile defaults, user extra, project access
+# PERMISSIONS: profile defaults, user extra, PROJECT ACCESS (kisi ko ek project par access)
 # ==========================================
 
 
@@ -421,3 +422,28 @@ class ProjectAccess(models.Model):
         constraints = [models.UniqueConstraint(
             fields=['project', 'user'], condition=models.Q(revoked_at__isnull=True),
             name='unique_active_project_access')]
+
+class Issue(AuditModel):
+    """QA tester ka paaya hua bug. Sub-task ke Developer ko apne aap assign hota hai."""
+    PRIORITY_CHOICES = [('Low', 'Low'), ('Medium', 'Medium'), ('High', 'High')]
+
+    title = models.CharField(max_length=200)
+    description = models.TextField(null=True, blank=True)
+    status = models.ForeignKey(LookupValue, on_delete=models.PROTECT, null=True, blank=True,
+                               related_name='issues_by_status', limit_choices_to={'category': 'issue_status'})
+    priority = models.CharField(max_length=10, choices=PRIORITY_CHOICES, default='Medium')
+
+    subtask = models.ForeignKey('SubTask', on_delete=models.CASCADE, related_name='issues')       # zaroori
+    task = models.ForeignKey('ProjectTask', on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name='issues')                                               # optional
+    assigned_developer = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
+                                           related_name='assigned_issues')   # sub-task ke Developer se bharega
+
+    resolved_at = models.DateTimeField(null=True, blank=True)       # Developer resolve kare to khud bharega
+    email_notification = models.BooleanField(default=True)          # True = Developer ko email jayegi
+
+    class Meta:
+        ordering = ['-id']
+
+    def __str__(self):
+        return f"{self.title} (subtask: {self.subtask_id})"

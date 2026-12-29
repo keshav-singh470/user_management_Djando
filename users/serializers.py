@@ -1,6 +1,6 @@
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
-from .models import User, Client, Profile, Project, ProjectAttachment, ProjectTask, TaskComment, LookupValue, TaskAttachment, TaskDeveloperAssignment, SubTask
+from .models import User, Client, Profile, Project, ProjectAttachment, ProjectTask, TaskComment, LookupValue, TaskAttachment, TaskDeveloperAssignment, SubTask, Issue
 from django.core.cache import cache
 from django.db.models import Q
 from django.core.validators import validate_email as django_validate_email
@@ -1725,4 +1725,73 @@ class SubTaskSerializer(SuggestFieldsMixin, serializers.ModelSerializer):
                 ret.pop(field, None)
         if not instance.modified_by:
             ret.pop('modified_at', None)
+        return ret
+
+
+class IssueSerializer(serializers.ModelSerializer):
+    # sub-task zaroori hai, aur wo active hona chahiye
+    subtask = serializers.PrimaryKeyRelatedField(
+        queryset=SubTask.objects.filter(is_active=True, task__is_active=True, task__project__is_active=True),
+        error_messages={'required': 'Sub-task is required.', 'null': 'Sub-task is required.',
+                        'does_not_exist': 'Sub-task not found.'})
+    # task optional hai. Na diya to sub-task ka task khud lag jayega
+    task = serializers.PrimaryKeyRelatedField(
+        queryset=ProjectTask.objects.filter(is_active=True), required=False, allow_null=True,
+        error_messages={'does_not_exist': 'Task not found.'})
+    status = LookupField(category='issue_status', required=False)
+
+    class Meta:
+        model = Issue
+        fields = ['id', 'title', 'description', 'status', 'priority', 'subtask', 'task',
+                  'assigned_developer', 'resolved_at', 'email_notification',
+                  'created_by', 'created_at', 'modified_at']
+        # ye QA nahi bharta, code khud bharta hai
+        read_only_fields = ['id', 'assigned_developer', 'resolved_at',
+                            'created_by', 'created_at', 'modified_at']
+
+    def validate_title(self, value):
+        return validate_general_text(value, 'Issue title', min_len=3, required=True)
+
+    def validate_description(self, value):
+        return validate_description_text(value)
+
+    def validate(self, attrs):
+        subtask = attrs.get('subtask', self.instance.subtask if self.instance else None)
+        if self.instance and subtask != self.instance.subtask:
+            raise serializers.ValidationError({'subtask': 'Sub-task cannot be changed after the issue is created.'})
+        task = attrs.get('task')
+        if task and subtask and task.id != subtask.task_id:         # task usi sub-task ka hona chahiye
+            raise serializers.ValidationError({'task': 'This task does not own the selected sub-task.'})
+        return attrs
+
+    def create(self, validated_data):
+        subtask = validated_data['subtask']
+        if not subtask.assigned_developer_id:
+            raise serializers.ValidationError(
+                {'subtask': 'This sub-task has no Developer yet. Assign a Developer to the sub-task first.'})
+        validated_data['task'] = subtask.task                       # task khud lag gaya
+        validated_data['assigned_developer'] = subtask.assigned_developer   # issue us Developer ko
+        if not validated_data.get('status'):
+            validated_data['status'] = default_lookup('issue_status', 'Open')
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        new_status = validated_data.get('status', instance.status)
+        if new_status and new_status.name == 'Resolved':
+            if not instance.resolved_at:
+                validated_data['resolved_at'] = timezone.now()      # Resolved hote hi samay bhar gaya
+        else:
+            validated_data['resolved_at'] = None                    # wapas khula to khali
+        return super().update(instance, validated_data)
+
+    def to_representation(self, instance):
+        ret = super().to_representation(instance)
+        project = instance.subtask.task.project
+        dev = instance.assigned_developer
+        ret['status'] = {'id': instance.status_id, 'name': instance.status.name} if instance.status else None
+        ret['project'] = {'id': project.id, 'title': project.title}
+        ret['subtask'] = {'id': instance.subtask_id, 'title': instance.subtask.title}
+        ret['task'] = {'id': instance.task_id, 'title': instance.task.title} if instance.task else None
+        ret['assigned_developer'] = ({'id': dev.id, 'name': f'{dev.first_name} {dev.last_name}'.strip() or dev.email}
+                                     if dev else None)
         return ret

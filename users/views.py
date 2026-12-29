@@ -12,15 +12,15 @@ from rest_framework.pagination import PageNumberPagination
 from django.utils import timezone
 from django.db.models import Q, ProtectedError, Prefetch, Count
 
-from .models import User, Client, Project, Profile, ProjectTask, TaskComment, LookupValue, ActivityLog, TaskAttachment, ProjectTeamLeaderAssignment, ProjectDeveloperAssignment, TaskDeveloperAssignment, SubTask, release_team_leader
+from .models import User, Client, Project, Profile, ProjectTask, TaskComment, LookupValue, ActivityLog, TaskAttachment, ProjectTeamLeaderAssignment, ProjectDeveloperAssignment, TaskDeveloperAssignment, SubTask, release_team_leader, Issue
 from .serializers import *
-from .utils import create_and_send_otp, send_welcome_email, verify_otp, send_project_created_emails
+from .utils import create_and_send_otp, send_welcome_email, verify_otp, send_project_created_emails, send_issue_emails
 from .permissions import NO_PERMISSION
 from .permissions import (UserWritePermission, ProfileWritePermission, PasswordResetPermission,
                           ClientWritePermission, ProjectWritePermission, role_of, IsNotClient, NO_PERMISSION)
 from .rbac import can
 from .access import (visible_projects, visible_tasks, can_see_inactive, visible_users, visible_subtasks,
-                     visible_tl_assignments, project_level, shared_level, can_write_project)
+                     visible_tl_assignments, project_level, shared_level, can_write_project, visible_issues, QA_ROLE, visible_profiles, visible_lookups)
 
 from rest_framework.exceptions import (NotFound, PermissionDenied, AuthenticationFailed, Throttled,ValidationError as DRFValidationError)
 from .exceptions import APIError
@@ -56,12 +56,21 @@ HARD_DELETE_ROLES = ('Super Admin',)    # only these roles may permanently delet
 # A profile in this list can be given, changed or removed only by the roles listed for it
 PROTECTED_PROFILES = {
     'Super Admin': ('Super Admin',),
-    'Admin': ('Super Admin',),
-    'Human Resource': ('Super Admin', 'Admin'),     # HR khud HR nahi bana sakta
-    'Client': ('Super Admin', 'Admin'),
+    'Admin': ('Super Admin', QA_ROLE),                      # QA bhi Admin bana sakta hai
+    'QA Tester': ('Super Admin', 'Admin', QA_ROLE),
+    'Human Resource': ('Super Admin', 'Admin', QA_ROLE),
+    'Client': ('Super Admin', 'Admin', QA_ROLE),
 }
 
-SYSTEM_PROFILES = ('super admin', 'admin', 'human resource', 'manager', 'team leader', 'developer', 'client')
+SYSTEM_PROFILES = ('super admin', 'admin', 'human resource', 'manager', 'team leader', 'developer', 'client', 'qa tester')
+
+class ProfileLookupAccess(ProfileWritePermission):
+    """QA Tester ko profile aur lookup APIs me aane do. Baaki sab ke liye purana guard chalega."""
+    def has_permission(self, request, view):
+        user = request.user
+        if user and user.is_authenticated and role_of(user) == QA_ROLE:
+            return True
+        return super().has_permission(request, view)
 
 def profile_block_reason(user, profile):
     if (profile.name or '').lower() in SYSTEM_PROFILES:
@@ -657,10 +666,10 @@ class ProfileListCreateView(APIView):
     GET  /api/profiles/  -> List all profiles
     POST /api/profiles/  -> Create new profile
     """
-    permission_classes = [ProfileWritePermission]
+    permission_classes = [ProfileLookupAccess]
 
     def get(self, request):
-        profiles = Profile.objects.all().order_by('name')
+        profiles = visible_profiles(request.user).order_by('name')
         serializer = ProfileSerializer(profiles, many=True)
         return Response(serializer.data)
 
@@ -679,13 +688,13 @@ class ProfileDetailView(APIView):
     PUT    /api/profiles/<id>/ -> Full update
     DELETE /api/profiles/<id>/ -> Hard delete
     """
-    permission_classes = [ProfileWritePermission]
+    permission_classes = [ProfileLookupAccess]
 
     def get_object(self, pk):
         if pk < 1:
             raise APIError(f'Profile id {pk} is not valid. IDs start from 1.',
                            status_code=404, hint='Use GET /api/profiles/ to see valid ids.')
-        obj = Profile.objects.filter(pk=pk).first()
+        obj = visible_profiles(self.request.user).filter(pk=pk).first()
         if obj is None:
             raise APIError(f'Profile with id {pk} is not available. It was never created, or it was permanently deleted.',
                            status_code=404, hint='Use GET /api/profiles/ to see valid ids.')
@@ -1007,7 +1016,9 @@ def can_modify_task(user, task):
     if not can(user, 'tasks.update'):
         return False
     if shared_level(user, task.project) in ('edit', 'full'):
-        return True                                   # Super Admin ne access diya hai
+        return True     # Super Admin ne access diya hai
+    if role == QA_ROLE:
+        return project_level(user, task.project) in ('edit', 'full')     # dusre QA ke project par nahi
     if role == 'Admin':
         return project_level(user, task.project) in ('edit', 'full')
     if role == 'Manager':
@@ -1113,7 +1124,7 @@ class TaskListView(APIView):
             request, visible_tasks(request.user).select_related('project')
                         .prefetch_related('developer_assignments__developer__profiles').order_by('-id'))
 
-        if role_of(request.user) in ('Super Admin', 'Admin', 'Manager', 'Team Leader'):
+        if role_of(request.user) in ('Super Admin', 'Admin', QA_ROLE, 'Manager', 'Team Leader'):
             assigned = request.query_params.get('assigned_to')
             if assigned == 'me':
                 assigned = str(request.user.id)
@@ -1339,12 +1350,12 @@ class LookupListCreateView(APIView):
     GET  /api/lookups/?category=project_status  -> values of one category
     POST /api/lookups/                          -> add a value (Super Admin / Admin)
     """
-    permission_classes = [ProfileWritePermission]   # same roles as profiles
+    permission_classes = [ProfileLookupAccess]   # same roles as profiles
 
     def get(self, request):
         categories = [c for c, _ in LookupValue.CATEGORY_CHOICES]
         category = query_choice(request, 'category', categories)
-        values = LookupValue.objects.all()
+        values = visible_lookups(request.user)
         if category:
             values = values.filter(category=category.lower())
         return Response(LookupValueSerializer(values, many=True).data)
@@ -1362,10 +1373,10 @@ class LookupDetailView(APIView):
     PATCH  /api/lookups/<id>/ -> rename (not allowed for default values)
     DELETE /api/lookups/<id>/ -> delete (not allowed for default values or values in use)
     """
-    permission_classes = [ProfileWritePermission]
+    permission_classes = [ProfileLookupAccess]
 
     def get_object(self, pk):
-        obj = LookupValue.objects.filter(pk=pk).first()
+        obj = visible_lookups(self.request.user).filter(pk=pk).first()
         if obj is None:
             raise APIError(f'Value with id {pk} is not available.',
                            status_code=404, hint='Use GET /api/lookups/ to see valid ids.')
@@ -2017,6 +2028,111 @@ class SubTaskListView(APIView):
         paginator.page_size = 10
         page = paginator.paginate_queryset(subtasks, request)
         return paginator.get_paginated_response(SubTaskSerializer(page, many=True).data)
+
+# ==========================================
+# ISSUES (QA tester ke bug)
+# ==========================================
+
+class IssueListCreateView(APIView):
+    """
+    GET  /api/issues/  -> apne dikhne wale issues (?status=, ?priority=, ?project=, ?assigned_to=, ?search=)
+    POST /api/issues/  -> naya issue (QA tester). Issue sub-task ke Developer ko apne aap assign hota hai.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        need_view(request, 'users.view_issue', 'issues')
+        issues = apply_active_filter(
+            request, visible_issues(request.user).select_related(
+                'status', 'subtask', 'task', 'assigned_developer', 'subtask__task__project').order_by('-id'))
+
+        issues = apply_search(issues, request.query_params.get('search'), ['title', 'description']).distinct()
+        status_value = query_lookup(request, 'status', 'issue_status')
+        if status_value:
+            issues = issues.filter(status__name__iexact=status_value)
+        priority = query_choice(request, 'priority', TASK_PRIORITIES)
+        if priority:
+            issues = issues.filter(priority__iexact=priority)
+        project_id = query_int(request, 'project')
+        if project_id:
+            issues = issues.filter(subtask__task__project_id=project_id)
+        assigned = query_int(request, 'assigned_to')
+        if assigned:
+            issues = issues.filter(assigned_developer_id=assigned)
+
+        paginator = PageNumberPagination()
+        paginator.page_size = 10
+        page = paginator.paginate_queryset(issues, request)
+        return paginator.get_paginated_response(IssueSerializer(page, many=True).data)
+
+    @transaction.atomic
+    def post(self, request):
+        if not request.user.has_perm('users.add_issue'):
+            raise APIError('You do not have permission to create an issue.', status_code=403)
+
+        serializer = IssueSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        subtask = serializer.validated_data['subtask']
+
+        # QA tester har sub-task par issue utha sakta hai. Baaki sirf jo sub-task unhe dikhte hain
+        if role_of(request.user) != QA_ROLE and not visible_subtasks(request.user).filter(pk=subtask.pk).exists():
+            raise APIError('Sub-task not found.', status_code=404)
+
+        issue = serializer.save(created_by=request.user)
+        log_activity(request.user, 'created', f'Raised issue "{issue.title}" on sub-task "{subtask.title}"',
+                     project=subtask.task.project, task=subtask.task)
+        transaction.on_commit(lambda: send_issue_emails(issue, 'created'))
+        return Response(IssueSerializer(issue).data, status=status.HTTP_201_CREATED)
+
+
+class IssueDetailView(APIView):
+    """
+    GET   /api/issues/<id>/ -> ek issue
+    PATCH /api/issues/<id>/ -> QA tester ya Admin: saare fields. Assigned Developer: sirf status (In Progress / Resolved).
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get_issue(self, request, pk):
+        return fetch_visible(Issue, visible_issues(request.user), pk, 'Issue')
+
+    def get(self, request, pk):
+        need_view(request, 'users.view_issue', 'issues')
+        return Response(IssueSerializer(self.get_issue(request, pk)).data)
+
+    @transaction.atomic
+    def patch(self, request, pk):
+        if not request.user.has_perm('users.change_issue'):
+            raise APIError('You do not have permission to change an issue.', status_code=403)
+        issue = self.get_issue(request, pk)
+
+        is_admin = role_of(request.user) in ('Super Admin', 'Admin', QA_ROLE)
+        is_creator = issue.created_by_id == request.user.id
+        is_assignee = issue.assigned_developer_id == request.user.id
+        if not (is_admin or is_creator or is_assignee):
+            raise APIError('You are not allowed to change this issue.', status_code=403)
+
+        only_status = is_assignee and not (is_admin or is_creator)      # sirf Developer
+        data = copy_data(request.data)
+        if only_status:
+            blocked = sorted(set(data.keys()) - {'status'})
+            if blocked:
+                raise APIError('You can only change the status of an issue assigned to you.', status_code=403)
+
+        serializer = IssueSerializer(issue, data=data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        new_status = serializer.validated_data.get('status')
+        if only_status and new_status and new_status.name == 'Open':
+            raise APIError('Only the QA tester can reopen an issue.', status_code=403)
+
+        old_status = issue.status.name if issue.status else None
+        issue = serializer.save(modified_by=request.user)
+        log_activity(request.user, 'updated',
+                     f'Updated issue "{issue.title}" (status: {old_status} -> {issue.status.name if issue.status else None})',
+                     project=issue.subtask.task.project, task=issue.subtask.task)
+        new_status_name = issue.status.name if issue.status else None
+        if new_status_name == 'Resolved' and old_status != 'Resolved':
+            transaction.on_commit(lambda: send_issue_emails(issue, 'resolved'))
+        return Response(IssueSerializer(issue).data)
 
 
 class ProjectTeamView(APIView):
@@ -2806,7 +2922,7 @@ def _meta_profiles(user, role, used_only):
     hidden = []
     if role != 'Super Admin':
         hidden.append('Super Admin')
-    if role not in ('Super Admin', 'Admin'):
+    if role not in ('Super Admin', 'Admin', QA_ROLE):
         hidden.append('Admin')
 
     counts = _meta_counts(visible_users(user).filter(is_active=True), 'profiles')

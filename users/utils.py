@@ -144,3 +144,46 @@ def send_project_created_emails(project):
             f"{base}{client_info}\nRegards,\nTeam",
             manager.email,
         )
+
+def send_issue_emails(issue, event):
+    """
+    event='created'  -> sub-task ke Developer ko mail
+    event='resolved' -> issue banane wale QA ko mail
+    issue.email_notification False ho to kuch nahi bhejta.
+    """
+    if not issue.email_notification:
+        return
+
+    subtask = issue.subtask
+    project = subtask.task.project
+    status_name = issue.status.name if issue.status else '-'
+    base = (
+        f"Issue       : {issue.title}\n"
+        f"Priority    : {issue.priority}\n"
+        f"Status      : {status_name}\n"
+        f"Project     : {project.title}\n"
+        f"Task        : {subtask.task.title}\n"
+        f"Sub-task    : {subtask.title}\n"
+        f"Description : {issue.description or '-'}\n"
+    )
+
+    if event == 'created':
+        dev = issue.assigned_developer
+        if dev and dev.email:
+            tester = _full_name(issue.created_by) if issue.created_by else 'QA Tester'
+            _send_project_mail(
+                f"New issue assigned to you: {issue.title}",
+                f"Hello {_full_name(dev)},\n\n{tester} has raised a new issue for you.\n\n"
+                f"{base}\nRegards,\nTeam",
+                dev.email,
+            )
+    elif event == 'resolved':
+        qa = issue.created_by
+        if qa and qa.email:
+            dev_name = _full_name(issue.assigned_developer) if issue.assigned_developer else 'The developer'
+            _send_project_mail(
+                f"Issue resolved: {issue.title}",
+                f"Hello {_full_name(qa)},\n\n{dev_name} has marked your issue as Resolved.\n\n"
+                f"{base}\nRegards,\nTeam",
+                qa.email,
+            )

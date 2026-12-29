@@ -51,6 +51,10 @@ urlpatterns = [
     path('tasks/<int:task_id>/comments/', views.TaskCommentListCreateView.as_view()),
     path('comments/<int:pk>/', views.TaskCommentDetailView.as_view()),
     path('projects/<int:pk>/developers/', views.ProjectDeveloperView.as_view()),
+
+
+    path('issues/', views.IssueListCreateView.as_view()),
+    path('issues/<int:pk>/', views.IssueDetailView.as_view()),
      
 
     # Auth endpoints ke saath
