@@ -1786,6 +1786,9 @@ class IssueSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         ret = super().to_representation(instance)
+        ret['created_by'] = _user_summary(instance.created_by)     # id ki jagah poora chhota dict
+        if instance.modified_by:
+            ret['modified_by'] = _user_summary(instance.modified_by)
         project = instance.subtask.task.project
         dev = instance.assigned_developer
         ret['status'] = {'id': instance.status_id, 'name': instance.status.name} if instance.status else None
